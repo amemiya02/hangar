@@ -3,6 +3,7 @@
     <TargetFramework>$(HangarTargetFramework)</TargetFramework>
     <RootNamespace>Hangar.Core</RootNamespace>
     <AssemblyName>Hangar.Core</AssemblyName>
+    <NeutralLanguage>en</NeutralLanguage>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>

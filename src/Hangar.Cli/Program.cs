@@ -1,10 +1,12 @@
 using System.CommandLine;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Hangar.Cli;
 using Hangar.Core.Declarative;
 using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
+using Hangar.Core.Localization;
 using Hangar.Core.Networking;
 using Hangar.Core.Orchestration;
 using Hangar.Core.Persistence;
@@ -13,13 +15,22 @@ using Hangar.Core.Security;
 using Hangar.Providers.Scoop;
 using Microsoft.Extensions.DependencyInjection;
 
+Console.OutputEncoding = Encoding.UTF8;
+HangarLocalizer.InitializeFromEnvironmentAndSetting(PreParseLangArg(args));
+
 var rootOption = new Option<string?>("--root")
 {
     Description = "Override Hangar root directory (defaults to %LocalAppData%\\Hangar or HANGAR_ROOT).",
     Recursive = true
 };
-var rootCommand = new RootCommand("Hangar — Native Windows unified package manager, portable software runtime, and declarative machine-state manager.");
+var langOption = new Option<string?>("--lang")
+{
+    Description = HangarLocalizer.Get("Cli.LangOptionDescription"),
+    Recursive = true
+};
+var rootCommand = new RootCommand(HangarLocalizer.Get("Cli.RootDescription"));
 rootCommand.Add(rootOption);
+rootCommand.Add(langOption);
 
 // 1. search
 {
@@ -33,7 +44,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
         string query = parseResult.GetValue(queryArg)!;
         var providerFilter = ParseOptionalProvider(parseResult.GetValue(providerOpt));
@@ -42,7 +53,7 @@ rootCommand.Add(rootOption);
         var results = await orchestrator.SearchAllAsync(query, providerFilter, limit, ct);
         if (results.Count == 0)
         {
-            Console.WriteLine("No matching packages found.");
+            Console.WriteLine(HangarLocalizer.Get("Cli.SearchNoMatches"));
             return 0;
         }
 
@@ -70,7 +81,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var providerFilter = ParseOptionalProvider(parseResult.GetValue(providerOpt));
         bool dbOnly = parseResult.GetValue(dbOnlyOpt);
 
@@ -107,7 +118,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
         var updates = await orchestrator.CheckAllUpdatesAsync(ParseOptionalProvider(parseResult.GetValue(providerOpt)), ct);
 
@@ -119,7 +130,7 @@ rootCommand.Add(rootOption);
 
         if (updates.Count == 0)
         {
-            Console.WriteLine("All packages are up to date.");
+            Console.WriteLine(HangarLocalizer.Get("Cli.UpdatesAllUpToDate"));
             return 0;
         }
 
@@ -156,7 +167,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
 
         var provider = EnumDatabaseConversions.ParseProviderKind(parseResult.GetValue(providerOpt)!);
@@ -204,7 +215,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
         var provider = EnumDatabaseConversions.ParseProviderKind(parseResult.GetValue(providerOpt)!);
 
@@ -234,7 +245,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var runtime = sp.GetRequiredService<PortableRuntimeService>();
         var result = await runtime.RollbackAsync(parseResult.GetValue(appArg)!, parseResult.GetValue(verArg)!, cancellationToken: ct);
         Console.WriteLine(result.Message);
@@ -256,7 +267,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
         var provider = EnumDatabaseConversions.ParseProviderKind(parseResult.GetValue(providerOpt)!);
         var result = await orchestrator.UninstallAsync(provider, new PackageUninstallRequest
@@ -282,7 +293,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
         var manifest = await orchestrator.ExportManifestAsync(
             includeLiveExternalProviders: !parseResult.GetValue(dbOnlyOpt),
@@ -292,7 +303,7 @@ rootCommand.Add(rootOption);
         if (!string.IsNullOrWhiteSpace(outPath))
         {
             await HangarTomlSerializer.WriteFileAsync(outPath, manifest, ct);
-            Console.WriteLine($"Exported machine state to {Path.GetFullPath(outPath)}");
+            Console.WriteLine(HangarLocalizer.Format("Cli.ExportSaved", Path.GetFullPath(outPath)));
         }
         else
         {
@@ -315,18 +326,18 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var manifest = await HangarTomlSerializer.ParseFileAsync(parseResult.GetValue(fileArg)!, ct);
         var engine = sp.GetRequiredService<RehydrationEngine>();
         var plan = await engine.PlanAsync(manifest, includeLiveExternalProviders: !parseResult.GetValue(dbOnlyOpt), ct);
 
         if (!plan.HasChanges)
         {
-            Console.WriteLine($"Machine state is converged ({plan.UnchangedPackageKeys.Count} packages unchanged).");
+            Console.WriteLine(HangarLocalizer.Format("Cli.DiffConverged", plan.UnchangedPackageKeys.Count));
             return 0;
         }
 
-        Console.WriteLine($"Planned actions: {plan.Actions.Count} (unchanged: {plan.UnchangedPackageKeys.Count}, unmanaged: {plan.UnmanagedPackages.Count})");
+        Console.WriteLine(HangarLocalizer.Format("Cli.DiffPlanned", plan.Actions.Count, plan.UnchangedPackageKeys.Count, plan.UnmanagedPackages.Count));
         foreach (var action in plan.Actions)
         {
             Console.WriteLine($"  [{action.Kind}] {action.Provider}:{action.PackageId} — {action.Reason}");
@@ -350,7 +361,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var manifest = await HangarTomlSerializer.ParseFileAsync(parseResult.GetValue(fileArg)!, ct);
         var engine = sp.GetRequiredService<RehydrationEngine>();
 
@@ -365,7 +376,7 @@ rootCommand.Add(rootOption);
             progress: progress,
             cancellationToken: ct);
 
-        Console.WriteLine($"Rehydration complete in {summary.TotalDuration.TotalSeconds:F2}s: {summary.SucceededCount} succeeded, {summary.FailedCount} failed.");
+        Console.WriteLine(HangarLocalizer.Format("Cli.ApplyComplete", summary.TotalDuration.TotalSeconds, summary.SucceededCount, summary.FailedCount));
         foreach (var fail in summary.Results.Where(r => !r.Succeeded))
         {
             Console.Error.WriteLine($"  FAILED {fail.Action.Provider}:{fail.Action.PackageId} — {fail.Message}");
@@ -389,7 +400,7 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var portable = sp.GetRequiredService<IPortableReleaseProvider>();
         var scorer = sp.GetRequiredService<HeuristicAssetScorer>();
 
@@ -429,22 +440,25 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         string file = Path.GetFullPath(parseResult.GetValue(fileArg)!);
         string hash = await ResumableDownloader.ComputeFileSha256Async(file, ct);
         var auth = sp.GetRequiredService<AuthenticodeInspector>().InspectFile(file);
         bool hasMotw = MotwManager.HasMotw(file);
 
-        Console.WriteLine($"File:         {file}");
-        Console.WriteLine($"SHA-256:      {hash}");
-        Console.WriteLine($"Authenticode: {auth.Status} ({auth.PublisherName ?? "none"}) — {auth.Message}");
-        Console.WriteLine($"MOTW ADS:     {(hasMotw ? "Present (Zone.Identifier)" : "Absent")}");
+        Console.WriteLine(HangarLocalizer.Format("Cli.VerifyFile", file));
+        Console.WriteLine(HangarLocalizer.Format("Cli.VerifySha256", hash));
+        Console.WriteLine(HangarLocalizer.Format("Cli.VerifyAuthenticode", auth.Status, auth.PublisherName ?? "none", auth.Message));
+        Console.WriteLine(HangarLocalizer.Format("Cli.VerifyMotw", HangarLocalizer.Get(hasMotw ? "Cli.VerifyMotwPresent" : "Cli.VerifyMotwAbsent")));
 
         string? expected = parseResult.GetValue(shaOpt);
         if (!string.IsNullOrWhiteSpace(expected))
         {
             bool match = string.Equals(expected.Trim(), hash, StringComparison.OrdinalIgnoreCase);
-            Console.WriteLine($"Checksum:     {(match ? "MATCH" : $"MISMATCH (expected {expected})")}");
+            string statusMsg = match
+                ? HangarLocalizer.Get("Cli.VerifyMatch")
+                : HangarLocalizer.Format("Cli.VerifyMismatch", expected);
+            Console.WriteLine(HangarLocalizer.Format("Cli.VerifyChecksum", statusMsg));
             if (!match)
             {
                 return 2;
@@ -454,7 +468,7 @@ rootCommand.Add(rootOption);
         if (parseResult.GetValue(defenderOpt))
         {
             var scan = await sp.GetRequiredService<DefenderScanner>().ScanFileAsync(file, ct);
-            Console.WriteLine($"Defender:     {scan.Status} — {scan.Message}");
+            Console.WriteLine(HangarLocalizer.Format("Cli.VerifyDefender", scan.Status, scan.Message));
             if (scan.Status == DefenderScanStatus.ThreatDetected)
             {
                 return 3;
@@ -478,7 +492,7 @@ rootCommand.Add(rootOption);
         var vault = new CredentialVaultService();
         string target = CredentialVaultService.GetTargetNameForProvider(parseResult.GetValue(providerArg)!);
         vault.StoreSecret(target, parseResult.GetValue(valueOpt)!);
-        Console.WriteLine($"Stored token securely in Windows Credential Manager ({target}).");
+        Console.WriteLine(HangarLocalizer.Format("Cli.TokenStored", target));
         return 0;
     });
 
@@ -488,7 +502,7 @@ rootCommand.Add(rootOption);
     {
         var vault = new CredentialVaultService();
         string target = CredentialVaultService.GetTargetNameForProvider(parseResult.GetValue(statusArg)!);
-        Console.WriteLine($"{target}: {(vault.HasSecret(target) ? "Configured" : "Not configured")}");
+        Console.WriteLine($"{target}: {HangarLocalizer.Get(vault.HasSecret(target) ? "Common.Configured" : "Common.NotConfigured")}");
         return 0;
     });
 
@@ -499,7 +513,9 @@ rootCommand.Add(rootOption);
         var vault = new CredentialVaultService();
         string target = CredentialVaultService.GetTargetNameForProvider(parseResult.GetValue(delArg)!);
         bool removed = vault.DeleteSecret(target);
-        Console.WriteLine(removed ? $"Deleted token ({target})." : $"No stored token found for {target}.");
+        Console.WriteLine(removed
+            ? HangarLocalizer.Format("Cli.TokenDeleted", target)
+            : HangarLocalizer.Format("Cli.TokenNotFound", target));
         return 0;
     });
 
@@ -517,15 +533,15 @@ rootCommand.Add(rootOption);
     {
         bool changed = UserPathManager.EnsureShimsDirectoryInUserPath();
         Console.WriteLine(changed
-            ? $"Added {UserPathManager.CanonicalShimsToken} to user PATH and broadcast WM_SETTINGCHANGE."
-            : $"{UserPathManager.CanonicalShimsToken} is already present in user PATH.");
+            ? HangarLocalizer.Format("Cli.PathAdded", UserPathManager.CanonicalShimsToken)
+            : HangarLocalizer.Format("Cli.PathAlreadyPresent", UserPathManager.CanonicalShimsToken));
         return 0;
     });
     var removeCmd = new Command("remove", "Remove %LocalAppData%\\Hangar\\shims from user PATH.");
     removeCmd.SetAction(_ =>
     {
         bool changed = UserPathManager.RemoveShimsDirectoryFromUserPath();
-        Console.WriteLine(changed ? "Removed Hangar shims from user PATH." : "Hangar shims token was not in user PATH.");
+        Console.WriteLine(HangarLocalizer.Get(changed ? "Cli.PathRemoved" : "Cli.PathNotPresent"));
         return 0;
     });
     pathCmd.Add(ensureCmd);
@@ -538,7 +554,7 @@ rootCommand.Add(rootOption);
     var cmd = new Command("doctor", "Run diagnostics on Hangar SQLite WAL, WinGet COM, Scoop buckets, C++23 shims, 7z.dll, and Defender.");
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var paths = sp.GetRequiredService<HangarPaths>();
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
         var scoopReader = sp.GetRequiredService<ScoopBucketReader>();
@@ -546,21 +562,22 @@ rootCommand.Add(rootOption);
         var vault = sp.GetRequiredService<CredentialVaultService>();
         using var native7z = SevenZipNativeBindings.TryLoad();
 
-        Console.WriteLine($"Hangar Root:       {paths.RootDirectory}");
-        Console.WriteLine($"SQLite DB (WAL):   {paths.DatabasePath} ({(File.Exists(paths.DatabasePath) ? "OK" : "Missing")})");
-        Console.WriteLine($"Host Architecture: {EnumDatabaseConversions.GetHostArchitecture()}");
-        Console.WriteLine($"Native 7z.dll:     {(native7z is not null ? native7z.DllPath : "Not installed (SharpCompress fallback active)")}");
-        Console.WriteLine($"Defender Scanner:  {defender.ResolveMpCmdRunPath() ?? "Unavailable"}");
-        Console.WriteLine($"GitHub PAT Vault:  {(vault.HasSecret(CredentialVaultService.GitHubTargetName) ? "Configured" : "Anonymous (ETag 304 active)")}");
-        Console.WriteLine($"GitLab PAT Vault:  {(vault.HasSecret(CredentialVaultService.GitLabTargetName) ? "Configured" : "Anonymous (ETag 304 active)")}");
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorRoot", paths.RootDirectory));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorLanguage", HangarLocalizer.CurrentLanguagePreference, HangarLocalizer.EffectiveCulture.Name));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorDb", paths.DatabasePath, HangarLocalizer.Get(File.Exists(paths.DatabasePath) ? "Cli.DoctorDbOk" : "Cli.DoctorDbMissing")));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorArch", EnumDatabaseConversions.GetHostArchitecture()));
+        Console.WriteLine(HangarLocalizer.Format("Cli.Doctor7z", native7z is not null ? native7z.DllPath : HangarLocalizer.Get("Cli.Doctor7zFallback")));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorDefender", defender.ResolveMpCmdRunPath() ?? HangarLocalizer.Get("Common.Unavailable")));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorGitHub", vault.HasSecret(CredentialVaultService.GitHubTargetName) ? HangarLocalizer.Get("Common.Configured") : HangarLocalizer.Get("Cli.DoctorAnonymous")));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorGitLab", vault.HasSecret(CredentialVaultService.GitLabTargetName) ? HangarLocalizer.Get("Common.Configured") : HangarLocalizer.Get("Cli.DoctorAnonymous")));
 
         foreach (var provider in orchestrator.Providers)
         {
             bool avail = await provider.IsAvailableAsync(ct);
-            Console.WriteLine($"Provider {provider.Kind,-10} {(avail ? "Available" : "Unavailable")} ({provider.Name})");
+            Console.WriteLine(HangarLocalizer.Format("Cli.DoctorProvider", provider.Kind, HangarLocalizer.Get(avail ? "Common.Available" : "Common.Unavailable"), provider.Name));
         }
 
-        Console.WriteLine($"Scoop Buckets:     {string.Join(", ", scoopReader.GetBucketNames())}");
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorScoop", string.Join(", ", scoopReader.GetBucketNames())));
         return 0;
     });
     rootCommand.Add(cmd);
@@ -579,24 +596,24 @@ rootCommand.Add(rootOption);
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
-        await using var sp = await InitAsync(parseResult.GetValue(rootOption), ct);
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var updater = sp.GetRequiredService<SelfUpdateService>();
         string repo = parseResult.GetValue(repoOpt)!;
 
         var check = await updater.CheckForUpdateAsync(repo, cancellationToken: ct);
-        Console.WriteLine($"Current Version: v{check.CurrentVersion}");
-        Console.WriteLine($"Latest Release:  v{check.LatestVersion} ({check.Repository}, ETag304={check.FromNotModifiedCache})");
+        Console.WriteLine(HangarLocalizer.Format("Cli.SelfUpdateCurrent", check.CurrentVersion));
+        Console.WriteLine(HangarLocalizer.Format("Cli.SelfUpdateLatest", check.LatestVersion, check.Repository, check.FromNotModifiedCache));
 
         if (!check.IsUpdateAvailable)
         {
-            Console.WriteLine("Hangar is already up to date.");
+            Console.WriteLine(HangarLocalizer.Get("Cli.SelfUpdateUpToDate"));
             return 0;
         }
 
-        Console.WriteLine($"Update available: v{check.CurrentVersion} -> v{check.LatestVersion}");
+        Console.WriteLine(HangarLocalizer.Format("Cli.SelfUpdateAvailable", check.CurrentVersion, check.LatestVersion));
         if (!string.IsNullOrWhiteSpace(check.ReleaseUrl))
         {
-            Console.WriteLine($"Release URL:     {check.ReleaseUrl}");
+            Console.WriteLine(HangarLocalizer.Format("Cli.SelfUpdateReleaseUrl", check.ReleaseUrl));
         }
 
         if (parseResult.GetValue(checkOnlyOpt))
@@ -642,13 +659,71 @@ rootCommand.Add(rootOption);
     rootCommand.Add(cmd);
 }
 
+// 18. lang (display language preference)
+{
+    var langArg = new Argument<string?>("language")
+    {
+        Description = HangarLocalizer.Get("Cli.LangArgDescription"),
+        Arity = ArgumentArity.ZeroOrOne
+    };
+
+    var cmd = new Command("lang", HangarLocalizer.Get("Cli.LangCommandDescription"))
+    {
+        langArg
+    };
+    cmd.SetAction(async (parseResult, ct) =>
+    {
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
+        var repo = sp.GetRequiredService<HangarRepository>();
+        string? requested = parseResult.GetValue(langArg);
+
+        if (string.IsNullOrWhiteSpace(requested))
+        {
+            Console.WriteLine(HangarLocalizer.Format("Cli.LangCurrent", HangarLocalizer.CurrentLanguagePreference, HangarLocalizer.EffectiveCulture.Name));
+            return 0;
+        }
+
+        string? normalized = HangarLocalizer.TryNormalizeLanguagePreference(requested);
+        if (normalized is null)
+        {
+            Console.Error.WriteLine(HangarLocalizer.Format("Cli.LangInvalid", requested));
+            return 1;
+        }
+
+        await repo.SetProviderSettingAsync(HangarLocalizer.SettingsProviderKey, HangarLocalizer.SettingsLanguageKey, normalized, ct);
+        HangarLocalizer.SetLanguage(normalized);
+        Console.WriteLine(HangarLocalizer.Format("Cli.LangSaved", HangarLocalizer.CurrentLanguagePreference, HangarLocalizer.EffectiveCulture.Name));
+        return 0;
+    });
+    rootCommand.Add(cmd);
+}
+
 return await rootCommand.Parse(args).InvokeAsync();
 
-static async Task<ServiceProvider> InitAsync(string? rootDir, CancellationToken ct)
+static async Task<ServiceProvider> InitAsync(string? rootDir, string? langOverride, CancellationToken ct)
 {
     var sp = HangarComposition.BuildServiceProvider(rootDir);
     await sp.GetRequiredService<HangarDatabase>().InitializeAsync(ct);
+    var repo = sp.GetRequiredService<HangarRepository>();
+    string? persistedLang = await repo.GetProviderSettingAsync(
+        HangarLocalizer.SettingsProviderKey,
+        HangarLocalizer.SettingsLanguageKey,
+        ct);
+    HangarLocalizer.InitializeFromEnvironmentAndSetting(langOverride, persistedLang);
     return sp;
+}
+
+static string? PreParseLangArg(string[] cliArgs)
+{
+    for (int i = 0; i < cliArgs.Length - 1; i++)
+    {
+        if (string.Equals(cliArgs[i], "--lang", StringComparison.OrdinalIgnoreCase))
+        {
+            return cliArgs[i + 1];
+        }
+    }
+
+    return null;
 }
 
 static PackageProviderKind? ParseOptionalProvider(string? value) =>

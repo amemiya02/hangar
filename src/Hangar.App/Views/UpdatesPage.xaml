@@ -14,13 +14,13 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
-            <TextBlock Text="Available Updates" Style="{StaticResource PageTitleStyle}" />
-            <TextBlock Text="Atomic upgrades with Restart Manager lock checks and ETag-cached GitHub/GitLab polling." Style="{StaticResource PageSubtitleStyle}" />
+            <TextBlock Text="{x:Bind Loc.UpdatesTitle, Mode=OneWay}" Style="{StaticResource PageTitleStyle}" />
+            <TextBlock Text="{x:Bind Loc.UpdatesSubtitle, Mode=OneWay}" Style="{StaticResource PageSubtitleStyle}" />
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
-            <Button Content="Check for Updates" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.CheckUpdatesCommand}" />
-            <Button Content="Upgrade All Unpinned" Command="{x:Bind ViewModel.UpgradeAllCommand}" />
+            <Button Content="{x:Bind Loc.UpdatesCheckButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.CheckUpdatesCommand}" />
+            <Button Content="{x:Bind Loc.UpdatesUpgradeAllButton, Mode=OneWay}" Command="{x:Bind ViewModel.UpgradeAllCommand}" />
         </StackPanel>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
@@ -52,7 +52,7 @@
                                 <TextBlock Text="{x:Bind InstalledVersion}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <FontIcon Glyph="&#xE72A;" FontSize="12" />
                                 <TextBlock Text="{x:Bind AvailableVersion}" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                <Button Content="Upgrade" Style="{StaticResource AccentButtonStyle}" Click="UpgradeButton_Click" Tag="{x:Bind}" />
+                                <Button Content="{Binding Source={StaticResource Loc}, Path=CommonUpgrade}" Style="{StaticResource AccentButtonStyle}" Click="UpgradeButton_Click" Tag="{x:Bind}" />
                             </StackPanel>
                         </Grid>
                     </Border>

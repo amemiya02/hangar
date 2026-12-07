@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Hangar.Core.Domain;
+using Hangar.Core.Localization;
 
 namespace Hangar.Core.Discovery;
 
@@ -11,9 +12,9 @@ public sealed record AssetScoreResult(
     IReadOnlyList<string> Reasons,
     bool MatchedByCustomRule = false)
 {
-    public string ScoreDisplay => IsRejected ? "Rejected" : $"+{Score}";
+    public string ScoreDisplay => IsRejected ? HangarLocalizer.Get("AssetScore.Rejected") : $"+{Score}";
     public string DetailSummary => IsRejected
-        ? (RejectionReason ?? "Rejected")
+        ? (RejectionReason ?? HangarLocalizer.Get("AssetScore.Rejected"))
         : string.Join(" · ", Reasons);
 }
 

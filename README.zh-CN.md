@@ -11,8 +11,8 @@
 </p>
 
 <p>
-  <a href="https://github.com/amemiya02/hangar/releases/tag/v0.1.0">
-    <img src="https://img.shields.io/badge/release-v0.1.0-0078D4?style=flat-square&logo=github" alt="版本 v0.1.0" />
+  <a href="https://github.com/amemiya02/hangar/releases/tag/v0.1.1">
+    <img src="https://img.shields.io/badge/release-v0.1.1-0078D4?style=flat-square&logo=github" alt="版本 v0.1.1" />
   </a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64%20%7C%20ARM64)-0078D4?style=flat-square&logo=windows11" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/.NET-10%20LTS-512BD4?style=flat-square&logo=dotnet" alt=".NET 10 LTS" />
@@ -99,16 +99,16 @@
 - **Mark of the Web (MOTW) 合规策略：** 仅在所有校验通过**且**用户明确确认安装后，才移除 `Zone.Identifier` 备用数据流（ADS）。
 - **凭据安全：** 可选 GitHub / GitLab 个人访问令牌仅存储于 **Windows 凭据管理器**（`CredWriteW` / `CredReadW` / `CredDeleteW`），绝不明文落盘。
 
-### 5. 自动检查更新与无缝重启升级
-- 自动检查 `amemiya02/hangar` GitHub Releases（复用 ETag `304` 缓存），自动下载并强制验证 `SHA256SUMS`，提取至隔离暂存区后启动独立原生更新进程（`hangar self-update-apply`），等待主程序安全退出、带重试回退替换程序文件，随后**自动重新启动 Hangar**。
-- 可通过桌面端顶部自动更新通知条、**设置 → Hangar 应用更新**、系统托盘右键菜单或命令行 `hangar self-update` 触发。
+### 5. 自动检查更新、无缝重启升级与双语 i18n
+- **安全自动更新：** 自动检查 `amemiya02/hangar` GitHub Releases（复用 ETag `304` 缓存），自动下载并强制验证 `SHA256SUMS`，提取至隔离暂存区后启动独立原生更新进程（`hangar self-update-apply`），等待主程序安全退出、带重试回退替换程序文件，随后**自动重新启动 Hangar**。
+- **内置简体中文与英文国际化（i18n）：** 默认自动跟随 Windows 系统语言，支持在**设置 → 界面语言 / Language** 中无需重启即时切换，并持久化保存至 SQLite（命令行支持 `hangar lang auto|en-US|zh-CN` 或 `--lang` 临时覆写）。
 
 ---
 
 ## 快速开始
 
 ### 从 GitHub Releases 安装
-1. 前往 [Releases](https://github.com/amemiya02/hangar/releases/tag/v0.1.0) 下载 `Hangar-0.1.0-win-x64.zip`（及 `SHA256SUMS`）。
+1. 前往 [Releases](https://github.com/amemiya02/hangar/releases/tag/v0.1.1) 下载 `Hangar-0.1.1-win-x64.zip`（及 `SHA256SUMS`）。
 2. 解压至本地工具目录（例如 `E:\Tools\Hangar`）。
 3. 双击 **`Hangar.App.exe`** 打开 Windows 11 Fluent 桌面界面，或在终端中使用 **`hangar.exe`**：
 
@@ -204,6 +204,7 @@ hangar apply hangar.toml --confirm-motw
 | `hangar verify <file> [--sha256 ...] [--defender]` | 独立执行 SHA-256、`WinVerifyTrust`、MOTW 与 Defender 审查 |
 | `hangar token set\|status\|delete <provider>` | 在 Windows 凭据管理器中管理 GitHub/GitLab 访问令牌 |
 | `hangar path ensure\|remove` | Token 级安全维护用户环境变量 PATH |
+| `hangar lang [auto\|en-US\|zh-CN]` | 查看或持久化界面显示语言（自动 / 英文 / 简体中文） |
 | `hangar self-update [--check]` | 检查并自动下载校验、重启更新 Hangar 本体 |
 | `hangar doctor` | 诊断 SQLite WAL、WinGet COM、7z.dll 与 Defender 状态 |
 

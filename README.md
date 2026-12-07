@@ -11,8 +11,8 @@
 </p>
 
 <p>
-  <a href="https://github.com/amemiya02/hangar/releases/tag/v0.1.0">
-    <img src="https://img.shields.io/badge/release-v0.1.0-0078D4?style=flat-square&logo=github" alt="Release v0.1.0" />
+  <a href="https://github.com/amemiya02/hangar/releases/tag/v0.1.1">
+    <img src="https://img.shields.io/badge/release-v0.1.1-0078D4?style=flat-square&logo=github" alt="Release v0.1.1" />
   </a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64%20%7C%20ARM64)-0078D4?style=flat-square&logo=windows11" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/.NET-10%20LTS-512BD4?style=flat-square&logo=dotnet" alt=".NET 10 LTS" />
@@ -99,16 +99,16 @@ No fragile `winget.exe` text scraping. No slow PowerShell polling loops. No brok
 - **Mark of the Web (MOTW) Compliance:** Preserves `Zone.Identifier` ADS until verification passes **and** the user explicitly confirms installation.
 - **Credential Safety:** Optional GitHub/GitLab PATs are stored exclusively in **Windows Credential Manager** (`CredWriteW` / `CredReadW` / `CredDeleteW`), never in plaintext config files.
 
-### 5. Self-Update with Automatic Application Restart
-- Checks `amemiya02/hangar` GitHub Releases (with ETag `304 Not Modified` caching), verifies `SHA256SUMS`, stages the verified archive, launches a detached native swap worker (`hangar self-update-apply`), waits for the active Hangar process to exit cleanly, replaces the installation binaries with retry backoff, and **automatically relaunches Hangar**.
-- Available in the WinUI 3 startup notification banner, **Settings → Hangar Application Updates**, the System Tray context menu, and `hangar self-update` in the CLI.
+### 5. Self-Update with Automatic Restart & Bilingual i18n
+- **Verified Self-Update:** Checks `amemiya02/hangar` GitHub Releases (with ETag `304 Not Modified` caching), verifies `SHA256SUMS`, stages the verified archive, launches a detached native swap worker (`hangar self-update-apply`), waits for the active Hangar process to exit cleanly, replaces the installation binaries with retry backoff, and **automatically relaunches Hangar**.
+- **Built-in English & Simplified Chinese (`zh-CN`) i18n:** Automatically detects Windows UI language, supports instant runtime switching without restart in **Settings → Language / 语言**, and persists preferences in SQLite (`hangar lang auto|en-US|zh-CN` or `--lang`).
 
 ---
 
 ## Quick Start
 
 ### Install from GitHub Releases
-1. Download `Hangar-0.1.0-win-x64.zip` (and `SHA256SUMS`) from [Releases](https://github.com/amemiya02/hangar/releases/tag/v0.1.0).
+1. Download `Hangar-0.1.1-win-x64.zip` (and `SHA256SUMS`) from [Releases](https://github.com/amemiya02/hangar/releases/tag/v0.1.1).
 2. Extract to a clean tools directory (for example `E:\Tools\Hangar`).
 3. Launch **`Hangar.App.exe`** for the Windows 11 Fluent desktop UI, or run **`hangar.exe`** from your terminal:
 
@@ -204,6 +204,7 @@ hangar apply hangar.toml --confirm-motw
 | `hangar verify <file> [--sha256 ...] [--defender]` | Standalone SHA-256, `WinVerifyTrust`, MOTW & Defender check |
 | `hangar token set\|status\|delete <provider>` | Manage GitHub/GitLab PATs in Windows Credential Manager |
 | `hangar path ensure\|remove` | Token-level `HKCU\Environment` PATH management |
+| `hangar lang [auto\|en-US\|zh-CN]` | View or persist display language (English / Simplified Chinese) |
 | `hangar self-update [--check]` | Check & apply verified Hangar self-update with restart |
 | `hangar doctor` | Run diagnostics across SQLite, WinGet COM, 7z.dll, and Defender |
 

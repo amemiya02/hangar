@@ -2,7 +2,7 @@
   <PropertyGroup>
     <Company>Hangar Project</Company>
     <Product>Hangar</Product>
-    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionPrefix>0.1.1</VersionPrefix>
     <Copyright>Copyright (c) 2026 Hangar Project</Copyright>
 
     <!-- .NET 10 LTS with modern C# 13/14 features -->

@@ -8,8 +8,8 @@
     <ScrollViewer>
         <StackPanel Spacing="16">
             <StackPanel>
-                <TextBlock Text="Portable Runtime &amp; Release Scorer" Style="{StaticResource PageTitleStyle}" />
-                <TextBlock Text="Install any GitHub/GitLab Release or archive with immutable versions, NTFS Junctions, persist mappings, and native C++23 shims." Style="{StaticResource PageSubtitleStyle}" />
+                <TextBlock Text="{x:Bind Loc.PortableTitle, Mode=OneWay}" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock Text="{x:Bind Loc.PortableSubtitle, Mode=OneWay}" Style="{StaticResource PageSubtitleStyle}" />
             </StackPanel>
 
             <Border Style="{StaticResource CardBorderStyle}">
@@ -23,19 +23,19 @@
 
                         <TextBox
                             Grid.Column="0"
-                            Header="GitHub Repo (owner/repo), GitLab URL, or Direct Archive URL"
+                            Header="{x:Bind Loc.PortableRepoHeader, Mode=OneWay}"
                             Text="{x:Bind ViewModel.RepoOrUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                         <TextBox
                             Grid.Column="1"
-                            Header="App ID (optional)"
-                            PlaceholderText="Auto-derived from repo"
+                            Header="{x:Bind Loc.PortableAppIdHeader, Mode=OneWay}"
+                            PlaceholderText="{x:Bind Loc.PortableAppIdPlaceholder, Mode=OneWay}"
                             Text="{x:Bind ViewModel.AppId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                         <Button
                             Grid.Column="2"
                             VerticalAlignment="Bottom"
-                            Content="Inspect Assets"
+                            Content="{x:Bind Loc.PortableInspectButton, Mode=OneWay}"
                             Command="{x:Bind ViewModel.InspectReleaseCommand}" />
                     </Grid>
 
@@ -48,21 +48,22 @@
 
                         <ComboBox
                             Grid.Column="0"
-                            Header="Asset Match Mode"
+                            Header="{x:Bind Loc.PortableMatchModeHeader, Mode=OneWay}"
                             HorizontalAlignment="Stretch"
+                            DisplayMemberPath="Label"
                             ItemsSource="{x:Bind ViewModel.MatchModes}"
                             SelectedItem="{x:Bind ViewModel.SelectedMatchMode, Mode=TwoWay}" />
 
                         <TextBox
                             Grid.Column="1"
-                            Header="Custom Regex or Glob Override (persisted for future updates)"
-                            PlaceholderText="e.g., .*x86_64-pc-windows-msvc\.zip$ or *-win64-*.7z"
+                            Header="{x:Bind Loc.PortableCustomRuleHeader, Mode=OneWay}"
+                            PlaceholderText="{x:Bind Loc.PortableCustomRulePlaceholder, Mode=OneWay}"
                             Text="{x:Bind ViewModel.CustomRule, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                         <Button
                             Grid.Column="2"
                             VerticalAlignment="Bottom"
-                            Content="Test Rule"
+                            Content="{x:Bind Loc.PortableTestRuleButton, Mode=OneWay}"
                             Command="{x:Bind ViewModel.ReScoreLastReleaseCommand}" />
                     </Grid>
 
@@ -74,22 +75,22 @@
 
                         <TextBox
                             Grid.Column="0"
-                            Header="Shims (comma-separated: name=relpath.exe)"
+                            Header="{x:Bind Loc.PortableShimsHeader, Mode=OneWay}"
                             PlaceholderText="rg=rg.exe"
                             Text="{x:Bind ViewModel.ShimsSpec, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                         <TextBox
                             Grid.Column="1"
-                            Header="Persist Paths (comma-separated relative dirs/files)"
+                            Header="{x:Bind Loc.PortablePersistHeader, Mode=OneWay}"
                             PlaceholderText="config, settings.toml"
                             Text="{x:Bind ViewModel.PersistSpec, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
 
                     <StackPanel Orientation="Horizontal" Spacing="20">
-                        <CheckBox Content="Require SHA-256 Checksum Asset" IsChecked="{x:Bind ViewModel.RequireChecksum, Mode=TwoWay}" />
-                        <CheckBox Content="Run Windows Defender On-Demand Scan" IsChecked="{x:Bind ViewModel.RunDefenderScan, Mode=TwoWay}" />
+                        <CheckBox Content="{x:Bind Loc.PortableRequireChecksum, Mode=OneWay}" IsChecked="{x:Bind ViewModel.RequireChecksum, Mode=TwoWay}" />
+                        <CheckBox Content="{x:Bind Loc.PortableRunDefender, Mode=OneWay}" IsChecked="{x:Bind ViewModel.RunDefenderScan, Mode=TwoWay}" />
                         <Button
-                            Content="Verify &amp; Install Portable App"
+                            Content="{x:Bind Loc.PortableInstallButton, Mode=OneWay}"
                             Style="{StaticResource AccentButtonStyle}"
                             Command="{x:Bind ViewModel.InstallPortableCommand}" />
                     </StackPanel>
@@ -103,7 +104,7 @@
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Heuristic Asset Scorer Preview" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Loc.PortableScorerPreviewTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <TextBlock Text="{x:Bind ViewModel.LatestTagInfo, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
                     <ListView ItemsSource="{x:Bind ViewModel.ScoredAssets}" SelectionMode="None" MaxHeight="360">

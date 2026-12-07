@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -55,7 +56,7 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
             uCallbackMessage = TrayCallbackMessage,
             hIcon = trayIcon
         };
-        CopyFixedString("Hangar — Native Package Manager", nid.szTip.AsSpan());
+        CopyFixedString(HangarLocalizer.Get("Tray.Tooltip"), nid.szTip.AsSpan());
 
         if (PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_ADD, in nid))
         {
@@ -63,6 +64,24 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
         }
 
         StartBackgroundUpdateMonitor(TimeSpan.FromHours(1));
+    }
+
+    public unsafe void RefreshLocalizedTooltip()
+    {
+        if (!_iconAdded)
+        {
+            return;
+        }
+
+        var nid = new NOTIFYICONDATAW
+        {
+            cbSize = (uint)sizeof(NOTIFYICONDATAW),
+            hWnd = _hwnd,
+            uID = TrayIconId,
+            uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_TIP
+        };
+        CopyFixedString(HangarLocalizer.Get("Tray.Tooltip"), nid.szTip.AsSpan());
+        PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
     }
 
     public unsafe void ShowBalloonNotification(string title, string message)
@@ -98,11 +117,11 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
                 string preview = string.Join(", ", updates.Take(3).Select(u => u.DisplayName));
                 if (updates.Count > 3)
                 {
-                    preview += $" +{updates.Count - 3} more";
+                    preview += HangarLocalizer.Format("Tray.MoreSuffix", updates.Count - 3);
                 }
 
                 ShowBalloonNotification(
-                    $"Hangar: {updates.Count} package update{(updates.Count == 1 ? "" : "s")} available",
+                    HangarLocalizer.Format("Tray.PkgUpdatesBalloonTitle", updates.Count),
                     preview);
             }
         }
@@ -186,11 +205,11 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
 
         try
         {
-            AppendMenuText(menu, CmdOpenHangar, "Open Hangar");
-            AppendMenuText(menu, CmdCheckUpdates, "Check Package Updates");
-            AppendMenuText(menu, CmdCheckAppUpdate, "Check for Hangar App Update");
+            AppendMenuText(menu, CmdOpenHangar, HangarLocalizer.Get("Tray.OpenHangar"));
+            AppendMenuText(menu, CmdCheckUpdates, HangarLocalizer.Get("Tray.CheckPackageUpdates"));
+            AppendMenuText(menu, CmdCheckAppUpdate, HangarLocalizer.Get("Tray.CheckAppUpdate"));
             PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, default(PCWSTR));
-            AppendMenuText(menu, CmdExitHangar, "Exit Hangar");
+            AppendMenuText(menu, CmdExitHangar, HangarLocalizer.Get("Tray.Exit"));
 
             PInvoke.GetCursorPos(out var pt);
             PInvoke.SetForegroundWindow(_hwnd);

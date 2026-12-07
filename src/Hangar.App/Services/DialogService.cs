@@ -1,3 +1,4 @@
+using Hangar.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -14,15 +15,17 @@ public sealed class DialogService
             return false;
         }
 
+        string fromSuffix = string.IsNullOrWhiteSpace(sourceDescription)
+            ? string.Empty
+            : HangarLocalizer.Format("Dialog.MotwFromSuffix", sourceDescription);
+
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "Confirm Supply-Chain & MOTW Unblock",
-            Content = $"Install '{packageName}'{(string.IsNullOrWhiteSpace(sourceDescription) ? "" : $" from {sourceDescription}")}?\n\n" +
-                      "Hangar will verify SHA-256 checksums before extraction and inspect Authenticode signatures. " +
-                      "Mark of the Web (Zone.Identifier ADS) will ONLY be cleared after verification succeeds.",
-            PrimaryButtonText = "Verify & Install",
-            CloseButtonText = "Cancel",
+            Title = HangarLocalizer.Get("Dialog.MotwTitle"),
+            Content = HangarLocalizer.Format("Dialog.MotwContent", packageName, fromSuffix),
+            PrimaryButtonText = HangarLocalizer.Get("Dialog.MotwPrimary"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
 
@@ -39,12 +42,10 @@ public sealed class DialogService
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = $"Running Processes Locking '{appName}'",
-            Content = "Windows Restart Manager detected open file locks in current:\\n\n• " +
-                      string.Join("\n• ", processes) +
-                      "\n\nClose these processes now to complete the atomic junction swap, or defer the swap until they exit?",
-            PrimaryButtonText = "Close & Swap Now",
-            CloseButtonText = "Defer Swap",
+            Title = HangarLocalizer.Format("Dialog.LockTitle", appName),
+            Content = HangarLocalizer.Format("Dialog.LockContent", string.Join("\n• ", processes)),
+            PrimaryButtonText = HangarLocalizer.Get("Dialog.LockPrimary"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.LockClose"),
             DefaultButton = ContentDialogButton.Close
         };
 
@@ -63,7 +64,7 @@ public sealed class DialogService
             XamlRoot = XamlRoot,
             Title = title,
             Content = message,
-            CloseButtonText = "OK"
+            CloseButtonText = HangarLocalizer.Get("Dialog.Ok")
         };
 
         await dialog.ShowAsync();

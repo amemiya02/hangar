@@ -1,3 +1,4 @@
+using Hangar.App.Services;
 using Hangar.App.ViewModels;
 using Hangar.Core.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +10,7 @@ namespace Hangar.App.Views;
 public sealed partial class InstalledPage : Page
 {
     public InstalledViewModel ViewModel { get; }
+    public LocalizationProvider Loc { get; } = LocalizationProvider.Instance;
 
     public InstalledPage()
     {

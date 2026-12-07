@@ -1,6 +1,7 @@
 using Hangar.App.Services;
 using Hangar.App.Views;
 using Hangar.Core.Domain;
+using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Windowing;
@@ -18,13 +19,17 @@ public sealed partial class MainWindow : Window
     private SelfUpdateCheckResult? _pendingAppUpdate;
     private bool _allowClose;
 
+    public LocalizationProvider Loc { get; } = LocalizationProvider.Instance;
+
     public MainWindow()
     {
+        Loc.AttachDispatcher(DispatcherQueue);
         InitializeComponent();
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         VersionBadgeText.Text = $"v{SelfUpdateService.GetCurrentVersion()}";
+        ApplyShellLocalization();
 
         _trayService = App.Services.GetRequiredService<SystemTrayService>();
         _dialogService = App.Services.GetRequiredService<DialogService>();
@@ -43,6 +48,8 @@ public sealed partial class MainWindow : Window
         _trayService.CheckAppUpdateRequested += () => DispatcherQueue.TryEnqueue(() => _ = CheckForAppUpdateAsync(showUpToDateBanner: true));
         _trayService.UpdatesDiscovered += count => DispatcherQueue.TryEnqueue(() => UpdateBadge(count));
 
+        HangarLocalizer.LanguageChanged += OnLanguageChanged;
+
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1260, 840));
         AppWindow.Closing += OnAppWindowClosing;
 
@@ -51,6 +58,7 @@ public sealed partial class MainWindow : Window
         ContentFrame.Loaded += (_, _) =>
         {
             _dialogService.XamlRoot = ContentFrame.XamlRoot;
+            ApplyShellLocalization();
             _ = CheckForAppUpdateAsync(showUpToDateBanner: false);
         };
     }
@@ -58,6 +66,24 @@ public sealed partial class MainWindow : Window
     public void RequestRestartForSelfUpdate()
     {
         DispatcherQueue.TryEnqueue(ExitApplication);
+    }
+
+    private void OnLanguageChanged()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            ApplyShellLocalization();
+            _trayService.RefreshLocalizedTooltip();
+        });
+    }
+
+    private void ApplyShellLocalization()
+    {
+        Title = Loc.AppWindowTitle;
+        if (NavView.SettingsItem is NavigationViewItem settingsItem)
+        {
+            settingsItem.Content = Loc.NavSettings;
+        }
     }
 
     private async Task CheckForAppUpdateAsync(bool showUpToDateBanner)
@@ -69,19 +95,19 @@ public sealed partial class MainWindow : Window
             {
                 _pendingAppUpdate = check;
                 AppUpdateInfoBar.Severity = InfoBarSeverity.Informational;
-                AppUpdateInfoBar.Title = $"Hangar v{check.LatestVersion} is available";
-                AppUpdateInfoBar.Message = $"You are running v{check.CurrentVersion}. Download, verify SHA-256, and automatically restart to update.";
+                AppUpdateInfoBar.Title = HangarLocalizer.Format("Banner.UpdateAvailableTitle", check.LatestVersion);
+                AppUpdateInfoBar.Message = HangarLocalizer.Format("Banner.UpdateAvailableMessage", check.CurrentVersion);
                 BannerUpdateButton.IsEnabled = true;
                 AppUpdateInfoBar.IsOpen = true;
                 _trayService.ShowBalloonNotification(
-                    $"Hangar v{check.LatestVersion} available",
-                    "Open Hangar to update and restart automatically.");
+                    HangarLocalizer.Format("Tray.AppUpdateBalloonTitle", check.LatestVersion),
+                    HangarLocalizer.Get("Tray.AppUpdateBalloonMessage"));
             }
             else if (showUpToDateBanner)
             {
                 AppUpdateInfoBar.Severity = InfoBarSeverity.Success;
-                AppUpdateInfoBar.Title = "Hangar is up to date";
-                AppUpdateInfoBar.Message = $"Running latest release v{check.CurrentVersion}.";
+                AppUpdateInfoBar.Title = HangarLocalizer.Get("Banner.UpToDateTitle");
+                AppUpdateInfoBar.Message = HangarLocalizer.Format("Banner.UpToDateMessage", check.CurrentVersion);
                 BannerUpdateButton.IsEnabled = false;
                 AppUpdateInfoBar.IsOpen = true;
             }
@@ -100,7 +126,7 @@ public sealed partial class MainWindow : Window
         }
 
         BannerUpdateButton.IsEnabled = false;
-        AppUpdateInfoBar.Message = $"Downloading and verifying Hangar v{_pendingAppUpdate.LatestVersion}...";
+        AppUpdateInfoBar.Message = HangarLocalizer.Format("Banner.Downloading", _pendingAppUpdate.LatestVersion);
         try
         {
             var progress = new Progress<OperationProgress>(p =>
@@ -125,7 +151,7 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             AppUpdateInfoBar.Severity = InfoBarSeverity.Error;
-            AppUpdateInfoBar.Message = $"Self-update failed: {ex.Message}";
+            AppUpdateInfoBar.Message = HangarLocalizer.Format("Banner.SelfUpdateFailed", ex.Message);
             BannerUpdateButton.IsEnabled = true;
         }
     }
@@ -217,6 +243,7 @@ public sealed partial class MainWindow : Window
 
     private void ExitApplication()
     {
+        HangarLocalizer.LanguageChanged -= OnLanguageChanged;
         _allowClose = true;
         _trayService.Dispose();
         Close();

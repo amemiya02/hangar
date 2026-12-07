@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- Shell & Navigation -->
+  <data name="App.WindowTitle" xml:space="preserve"><value>Hangar — Native Windows Package &amp; Machine-State Manager</value></data>
+  <data name="App.SubtitleTag" xml:space="preserve"><value>WinGet COM · Scoop · Portable · TOML</value></data>
+  <data name="Nav.Catalog" xml:space="preserve"><value>Catalog</value></data>
+  <data name="Nav.Installed" xml:space="preserve"><value>Installed</value></data>
+  <data name="Nav.Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="Nav.Portable" xml:space="preserve"><value>Portable Runtime</value></data>
+  <data name="Nav.Rehydration" xml:space="preserve"><value>Machine State</value></data>
+  <data name="Nav.Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Banner.UpdateAvailableDefaultTitle" xml:space="preserve"><value>Hangar update available</value></data>
+  <data name="Banner.UpdateAvailableTitle" xml:space="preserve"><value>Hangar v{0} is available</value></data>
+  <data name="Banner.UpdateAvailableMessage" xml:space="preserve"><value>You are running v{0}. Download, verify SHA-256, and automatically restart to update.</value></data>
+  <data name="Banner.UpdateAndRestart" xml:space="preserve"><value>Update &amp; Restart</value></data>
+  <data name="Banner.UpToDateTitle" xml:space="preserve"><value>Hangar is up to date</value></data>
+  <data name="Banner.UpToDateMessage" xml:space="preserve"><value>Running latest release v{0}.</value></data>
+  <data name="Banner.Downloading" xml:space="preserve"><value>Downloading and verifying Hangar v{0}...</value></data>
+  <data name="Banner.SelfUpdateFailed" xml:space="preserve"><value>Self-update failed: {0}</value></data>
+
+  <!-- System Tray -->
+  <data name="Tray.Tooltip" xml:space="preserve"><value>Hangar — Native Package Manager</value></data>
+  <data name="Tray.OpenHangar" xml:space="preserve"><value>Open Hangar</value></data>
+  <data name="Tray.CheckPackageUpdates" xml:space="preserve"><value>Check Package Updates</value></data>
+  <data name="Tray.CheckAppUpdate" xml:space="preserve"><value>Check for Hangar App Update</value></data>
+  <data name="Tray.Exit" xml:space="preserve"><value>Exit Hangar</value></data>
+  <data name="Tray.AppUpdateBalloonTitle" xml:space="preserve"><value>Hangar v{0} available</value></data>
+  <data name="Tray.AppUpdateBalloonMessage" xml:space="preserve"><value>Open Hangar to update and restart automatically.</value></data>
+  <data name="Tray.PkgUpdatesBalloonTitle" xml:space="preserve"><value>Hangar: {0} package update(s) available</value></data>
+  <data name="Tray.MoreSuffix" xml:space="preserve"><value> +{0} more</value></data>
+
+  <!-- Dialogs -->
+  <data name="Dialog.MotwTitle" xml:space="preserve"><value>Confirm Supply-Chain &amp; MOTW Unblock</value></data>
+  <data name="Dialog.MotwContent" xml:space="preserve"><value>Install '{0}'{1}?
+
+Hangar will verify SHA-256 checksums before extraction and inspect Authenticode signatures. Mark of the Web (Zone.Identifier ADS) will ONLY be cleared after verification succeeds.</value></data>
+  <data name="Dialog.MotwFromSuffix" xml:space="preserve"><value> from {0}</value></data>
+  <data name="Dialog.MotwPrimary" xml:space="preserve"><value>Verify &amp; Install</value></data>
+  <data name="Dialog.Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Dialog.LockTitle" xml:space="preserve"><value>Running Processes Locking '{0}'</value></data>
+  <data name="Dialog.LockContent" xml:space="preserve"><value>Windows Restart Manager detected open file locks in current:
+
+• {0}
+
+Close these processes now to complete the atomic junction swap, or defer the swap until they exit?</value></data>
+  <data name="Dialog.LockPrimary" xml:space="preserve"><value>Close &amp; Swap Now</value></data>
+  <data name="Dialog.LockClose" xml:space="preserve"><value>Defer Swap</value></data>
+  <data name="Dialog.Ok" xml:space="preserve"><value>OK</value></data>
+
+  <!-- Common Labels & Buttons -->
+  <data name="Common.All" xml:space="preserve"><value>All</value></data>
+  <data name="Common.ProviderWinGet" xml:space="preserve"><value>WinGet</value></data>
+  <data name="Common.ProviderScoop" xml:space="preserve"><value>Scoop</value></data>
+  <data name="Common.ProviderPortable" xml:space="preserve"><value>Portable</value></data>
+  <data name="Common.MatchHeuristic" xml:space="preserve"><value>Heuristic</value></data>
+  <data name="Common.MatchRegex" xml:space="preserve"><value>Regex</value></data>
+  <data name="Common.MatchGlob" xml:space="preserve"><value>Glob</value></data>
+  <data name="Common.Search" xml:space="preserve"><value>Search</value></data>
+  <data name="Common.Install" xml:space="preserve"><value>Install</value></data>
+  <data name="Common.Uninstall" xml:space="preserve"><value>Uninstall</value></data>
+  <data name="Common.Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Common.Activate" xml:space="preserve"><value>Activate</value></data>
+  <data name="Common.Upgrade" xml:space="preserve"><value>Upgrade</value></data>
+  <data name="Common.Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Common.Unavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="Common.Available" xml:space="preserve"><value>Available</value></data>
+  <data name="Common.Configured" xml:space="preserve"><value>Configured</value></data>
+  <data name="Common.NotConfigured" xml:space="preserve"><value>Not configured</value></data>
+
+  <!-- Catalog Page -->
+  <data name="Catalog.Title" xml:space="preserve"><value>Unified Package Catalog</value></data>
+  <data name="Catalog.Subtitle" xml:space="preserve"><value>Search across WinGet COM API, local Scoop Git buckets, and GitHub Releases simultaneously.</value></data>
+  <data name="Catalog.SearchPlaceholder" xml:space="preserve"><value>Search packages (e.g., ripgrep, Git.Git, neovim, fd)...</value></data>
+  <data name="Catalog.StatusInitial" xml:space="preserve"><value>Search packages across WinGet (COM), Scoop (Native JSON), and GitHub Releases.</value></data>
+  <data name="Catalog.StatusEmptyQuery" xml:space="preserve"><value>Enter a package name, ID, or GitHub repository keyword to search.</value></data>
+  <data name="Catalog.StatusSearching" xml:space="preserve"><value>Searching '{0}'...</value></data>
+  <data name="Catalog.StatusFound" xml:space="preserve"><value>Found {0} package(s).</value></data>
+  <data name="Catalog.StatusSearchFailed" xml:space="preserve"><value>Search failed: {0}</value></data>
+  <data name="Catalog.StatusInstalling" xml:space="preserve"><value>Installing {0}...</value></data>
+  <data name="Catalog.StatusInstalled" xml:space="preserve"><value>Installed.</value></data>
+  <data name="Catalog.StatusInstallFailed" xml:space="preserve"><value>Install failed.</value></data>
+  <data name="Catalog.StatusInstallError" xml:space="preserve"><value>Install error: {0}</value></data>
+
+  <!-- Installed Page -->
+  <data name="Installed.Title" xml:space="preserve"><value>Installed Software</value></data>
+  <data name="Installed.Subtitle" xml:space="preserve"><value>Unified inventory across WinGet COM, Scoop, and Portable versions with instant rollback support.</value></data>
+  <data name="Installed.FilterPlaceholder" xml:space="preserve"><value>Filter installed packages...</value></data>
+  <data name="Installed.RetainedVersionsTitle" xml:space="preserve"><value>Retained Versions &amp; Rollback</value></data>
+  <data name="Installed.StatusInitial" xml:space="preserve"><value>Click Refresh to enumerate WinGet COM, Scoop, and Portable packages.</value></data>
+  <data name="Installed.StatusLoading" xml:space="preserve"><value>Loading installed packages via WinGet COM, native Scoop JSON, and SQLite...</value></data>
+  <data name="Installed.StatusLoaded" xml:space="preserve"><value>Loaded {0} installed packages.</value></data>
+  <data name="Installed.StatusLoadFailed" xml:space="preserve"><value>Failed to enumerate packages: {0}</value></data>
+  <data name="Installed.StatusUninstalling" xml:space="preserve"><value>Uninstalling {0} (preserving persist data)...</value></data>
+  <data name="Installed.StatusUninstalled" xml:space="preserve"><value>Uninstall finished.</value></data>
+  <data name="Installed.StatusUninstallFailed" xml:space="preserve"><value>Uninstall failed: {0}</value></data>
+  <data name="Installed.StatusRollbackDone" xml:space="preserve"><value>Rollback finished.</value></data>
+
+  <!-- Updates Page -->
+  <data name="Updates.Title" xml:space="preserve"><value>Available Updates</value></data>
+  <data name="Updates.Subtitle" xml:space="preserve"><value>Atomic upgrades with Restart Manager lock checks and ETag-cached GitHub/GitLab polling.</value></data>
+  <data name="Updates.CheckButton" xml:space="preserve"><value>Check for Updates</value></data>
+  <data name="Updates.UpgradeAllButton" xml:space="preserve"><value>Upgrade All Unpinned</value></data>
+  <data name="Updates.StatusInitial" xml:space="preserve"><value>ETag 304 caching prevents GitHub rate-limit exhaustion during checks.</value></data>
+  <data name="Updates.StatusChecking" xml:space="preserve"><value>Checking WinGet COM, Scoop buckets, and ETag-cached GitHub/GitLab releases...</value></data>
+  <data name="Updates.StatusUpToDate" xml:space="preserve"><value>Everything is up to date.</value></data>
+  <data name="Updates.StatusFound" xml:space="preserve"><value>{0} update(s) available.</value></data>
+  <data name="Updates.StatusCheckFailed" xml:space="preserve"><value>Update check failed: {0}</value></data>
+  <data name="Updates.StatusUpgrading" xml:space="preserve"><value>Upgrading {0} ({1} -&gt; {2})...</value></data>
+  <data name="Updates.StatusUpgradeDone" xml:space="preserve"><value>Upgrade complete.</value></data>
+
+  <!-- Portable Runtime Page -->
+  <data name="Portable.Title" xml:space="preserve"><value>Portable Runtime &amp; Release Scorer</value></data>
+  <data name="Portable.Subtitle" xml:space="preserve"><value>Install any GitHub/GitLab Release or archive with immutable versions, NTFS Junctions, persist mappings, and native C++23 shims.</value></data>
+  <data name="Portable.RepoHeader" xml:space="preserve"><value>GitHub Repo (owner/repo), GitLab URL, or Direct Archive URL</value></data>
+  <data name="Portable.AppIdHeader" xml:space="preserve"><value>App ID (optional)</value></data>
+  <data name="Portable.AppIdPlaceholder" xml:space="preserve"><value>Auto-derived from repo</value></data>
+  <data name="Portable.InspectButton" xml:space="preserve"><value>Inspect Assets</value></data>
+  <data name="Portable.MatchModeHeader" xml:space="preserve"><value>Asset Match Mode</value></data>
+  <data name="Portable.CustomRuleHeader" xml:space="preserve"><value>Custom Regex or Glob Override (persisted for future updates)</value></data>
+  <data name="Portable.CustomRulePlaceholder" xml:space="preserve"><value>e.g., .*x86_64-pc-windows-msvc\.zip$ or *-win64-*.7z</value></data>
+  <data name="Portable.TestRuleButton" xml:space="preserve"><value>Test Rule</value></data>
+  <data name="Portable.ShimsHeader" xml:space="preserve"><value>Shims (comma-separated: name=relpath.exe)</value></data>
+  <data name="Portable.PersistHeader" xml:space="preserve"><value>Persist Paths (comma-separated relative dirs/files)</value></data>
+  <data name="Portable.RequireChecksum" xml:space="preserve"><value>Require SHA-256 Checksum Asset</value></data>
+  <data name="Portable.RunDefender" xml:space="preserve"><value>Run Windows Defender On-Demand Scan</value></data>
+  <data name="Portable.InstallButton" xml:space="preserve"><value>Verify &amp; Install Portable App</value></data>
+  <data name="Portable.ScorerPreviewTitle" xml:space="preserve"><value>Heuristic Asset Scorer Preview</value></data>
+  <data name="Portable.StatusInitial" xml:space="preserve"><value>Inspect any GitHub/GitLab repository to preview heuristic asset scoring or test Regex/Glob rules.</value></data>
+  <data name="Portable.StatusFetching" xml:space="preserve"><value>Fetching latest release for {0} (ETag cached)...</value></data>
+  <data name="Portable.LatestTagInfo" xml:space="preserve"><value>{0} {1} ({2} assets, ETag304={3})</value></data>
+  <data name="Portable.StatusScoringDone" xml:space="preserve"><value>Asset scoring complete.</value></data>
+  <data name="Portable.StatusInspectFailed" xml:space="preserve"><value>Inspection failed: {0}</value></data>
+  <data name="Portable.StatusInstalled" xml:space="preserve"><value>Portable install finished.</value></data>
+  <data name="Portable.StatusInstallError" xml:space="preserve"><value>Portable install error: {0}</value></data>
+  <data name="AssetScore.Rejected" xml:space="preserve"><value>Rejected</value></data>
+
+  <!-- Machine State / Rehydration Page -->
+  <data name="Rehydration.Title" xml:space="preserve"><value>Declarative Machine State (hangar.toml)</value></data>
+  <data name="Rehydration.Subtitle" xml:space="preserve"><value>Export, diff (Desired - Actual), and rehydrate your Windows workstation idempotently with bounded concurrency.</value></data>
+  <data name="Rehydration.PathPlaceholder" xml:space="preserve"><value>Path to hangar.toml</value></data>
+  <data name="Rehydration.ExportButton" xml:space="preserve"><value>Export Machine</value></data>
+  <data name="Rehydration.DiffButton" xml:space="preserve"><value>Preview Diff</value></data>
+  <data name="Rehydration.ApplyButton" xml:space="preserve"><value>Apply Rehydration</value></data>
+  <data name="Rehydration.PlannedActionsTitle" xml:space="preserve"><value>Planned Diff Actions</value></data>
+  <data name="Rehydration.ExecutionLogTitle" xml:space="preserve"><value>Execution Log</value></data>
+  <data name="Rehydration.StatusInitial" xml:space="preserve"><value>Export your current machine state or load a hangar.toml manifest to compute the diff.</value></data>
+  <data name="Rehydration.StatusExporting" xml:space="preserve"><value>Exporting WinGet, Scoop, and Portable state to hangar.toml...</value></data>
+  <data name="Rehydration.StatusExported" xml:space="preserve"><value>Exported machine state to {0}.</value></data>
+  <data name="Rehydration.StatusExportFailed" xml:space="preserve"><value>Export failed: {0}</value></data>
+  <data name="Rehydration.StatusEmptyEditor" xml:space="preserve"><value>Manifest editor is empty and file does not exist.</value></data>
+  <data name="Rehydration.StatusDiffChanges" xml:space="preserve"><value>Diff computed: {0} action(s) planned, {1} unchanged.</value></data>
+  <data name="Rehydration.StatusDiffConverged" xml:space="preserve"><value>Machine state is fully converged ({0} unchanged).</value></data>
+  <data name="Rehydration.StatusDiffFailed" xml:space="preserve"><value>TOML parse/diff failed: {0}</value></data>
+  <data name="Rehydration.ConfirmTarget" xml:space="preserve"><value>hangar.toml Rehydration</value></data>
+  <data name="Rehydration.StatusComplete" xml:space="preserve"><value>Rehydration complete in {0:F1}s: {1} succeeded, {2} failed.</value></data>
+  <data name="Rehydration.StatusError" xml:space="preserve"><value>Rehydration error: {0}</value></data>
+
+  <!-- Settings Page -->
+  <data name="Settings.Title" xml:space="preserve"><value>Settings, Security &amp; Audit Trail</value></data>
+  <data name="Settings.Subtitle" xml:space="preserve"><value>Display language, auto-updates, zero PATH pollution, Windows Credential Manager PAT storage, proxy/mirror configuration, and SQLite audit history.</value></data>
+  <data name="Settings.LanguageCardTitle" xml:space="preserve"><value>Language / 语言</value></data>
+  <data name="Settings.LanguageCardDescription" xml:space="preserve"><value>Choose Hangar's display language (takes effect immediately without restarting).</value></data>
+  <data name="Settings.LanguageAuto" xml:space="preserve"><value>Auto (Follow System)</value></data>
+  <data name="Settings.LanguageEnglish" xml:space="preserve"><value>English</value></data>
+  <data name="Settings.LanguageChinese" xml:space="preserve"><value>简体中文 (Chinese Simplified)</value></data>
+  <data name="Settings.StatusLanguageUpdated" xml:space="preserve"><value>Display language updated.</value></data>
+  <data name="Settings.AppUpdateTitle" xml:space="preserve"><value>Hangar Application Updates</value></data>
+  <data name="Settings.AppUpdateInitial" xml:space="preserve"><value>Checks GitHub Releases ({0}) with ETag 304 caching and SHA-256 verification.</value></data>
+  <data name="Settings.CheckAppUpdateButton" xml:space="preserve"><value>Check for App Update</value></data>
+  <data name="Settings.ApplyAppUpdateButton" xml:space="preserve"><value>Download, Update &amp; Restart</value></data>
+  <data name="Settings.AppUpdateChecking" xml:space="preserve"><value>Checking {0} for newer Hangar releases...</value></data>
+  <data name="Settings.AppUpdateAvailable" xml:space="preserve"><value>Update available: v{0} -&gt; v{1} ({2})</value></data>
+  <data name="Settings.AppUpdateArchiveFallback" xml:space="preserve"><value>release archive</value></data>
+  <data name="Settings.AppUpdateUpToDate" xml:space="preserve"><value>Hangar v{0} is up to date (latest: v{1}).</value></data>
+  <data name="Settings.AppUpdateCheckFailed" xml:space="preserve"><value>Update check failed: {0}</value></data>
+  <data name="Settings.AppUpdateFailed" xml:space="preserve"><value>Self-update failed: {0}</value></data>
+  <data name="Settings.EnvCardTitle" xml:space="preserve"><value>Environment &amp; Zero PATH Pollution</value></data>
+  <data name="Settings.EnsurePathButton" xml:space="preserve"><value>Ensure %LocalAppData%\Hangar\shims in User PATH</value></data>
+  <data name="Settings.VaultCardTitle" xml:space="preserve"><value>Windows Credential Manager Vault (Tokens Never Stored in Plaintext)</value></data>
+  <data name="Settings.GitHubTokenPlaceholder" xml:space="preserve"><value>GitHub Personal Access Token (optional — ETag 304 saves quota)</value></data>
+  <data name="Settings.GitLabTokenPlaceholder" xml:space="preserve"><value>GitLab Personal Access Token (optional)</value></data>
+  <data name="Settings.StoreInVaultButton" xml:space="preserve"><value>Store in Vault</value></data>
+  <data name="Settings.TokenChecking" xml:space="preserve"><value>Checking...</value></data>
+  <data name="Settings.TokenConfigured" xml:space="preserve"><value>Configured in Windows Credential Manager</value></data>
+  <data name="Settings.TokenAnonymous" xml:space="preserve"><value>Not configured (anonymous + ETag 304 active)</value></data>
+  <data name="Settings.NetworkCardTitle" xml:space="preserve"><value>Resilient Networking (Proxy &amp; Mirror Prefix)</value></data>
+  <data name="Settings.ProxyHeader" xml:space="preserve"><value>Custom HTTP/SOCKS5 Proxy URL (leave blank to inherit Windows system proxy)</value></data>
+  <data name="Settings.MirrorHeader" xml:space="preserve"><value>Mirror URL Prefix (optional)</value></data>
+  <data name="Settings.SaveNetworkButton" xml:space="preserve"><value>Save Network Settings</value></data>
+  <data name="Settings.AuditCardTitle" xml:space="preserve"><value>Recent SQLite Audit Logs</value></data>
+  <data name="Settings.StatusInitial" xml:space="preserve"><value>Tokens are stored exclusively in Windows Credential Manager (CredWriteW/CredReadW).</value></data>
+  <data name="Settings.StatusSavedGitHubToken" xml:space="preserve"><value>Saved GitHub token to Windows Credential Manager.</value></data>
+  <data name="Settings.StatusRemovedGitHubToken" xml:space="preserve"><value>Removed GitHub token from Windows Credential Manager.</value></data>
+  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>Saved GitLab token to Windows Credential Manager.</value></data>
+  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>Removed GitLab token from Windows Credential Manager.</value></data>
+  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>Saved network proxy and mirror prefix settings.</value></data>
+  <data name="Settings.StatusPathAdded" xml:space="preserve"><value>Added {0} to user PATH and broadcast WM_SETTINGCHANGE.</value></data>
+  <data name="Settings.StatusPathAlreadySet" xml:space="preserve"><value>{0} is already configured in user PATH.</value></data>
+
+  <!-- CLI -->
+  <data name="Cli.RootDescription" xml:space="preserve"><value>Hangar — Native Windows unified package manager, portable software runtime, and declarative machine-state manager.</value></data>
+  <data name="Cli.LangOptionDescription" xml:space="preserve"><value>Override display language for this invocation: auto | en-US | zh-CN.</value></data>
+  <data name="Cli.LangCommandDescription" xml:space="preserve"><value>View or persist Hangar's display language (auto | en-US | zh-CN).</value></data>
+  <data name="Cli.LangArgDescription" xml:space="preserve"><value>Optional language preference to persist: auto | en-US | zh-CN.</value></data>
+  <data name="Cli.LangCurrent" xml:space="preserve"><value>Language preference: {0} (effective: {1})</value></data>
+  <data name="Cli.LangSaved" xml:space="preserve"><value>Saved language preference: {0} (effective: {1})</value></data>
+  <data name="Cli.LangInvalid" xml:space="preserve"><value>Unsupported language '{0}'. Supported values: auto, en-US, zh-CN.</value></data>
+  <data name="Cli.SearchNoMatches" xml:space="preserve"><value>No matching packages found.</value></data>
+  <data name="Cli.UpdatesAllUpToDate" xml:space="preserve"><value>All packages are up to date.</value></data>
+  <data name="Cli.ExportSaved" xml:space="preserve"><value>Exported machine state to {0}</value></data>
+  <data name="Cli.DiffConverged" xml:space="preserve"><value>Machine state is converged ({0} packages unchanged).</value></data>
+  <data name="Cli.DiffPlanned" xml:space="preserve"><value>Planned actions: {0} (unchanged: {1}, unmanaged: {2})</value></data>
+  <data name="Cli.ApplyComplete" xml:space="preserve"><value>Rehydration complete in {0:F2}s: {1} succeeded, {2} failed.</value></data>
+  <data name="Cli.SelfUpdateCurrent" xml:space="preserve"><value>Current Version: v{0}</value></data>
+  <data name="Cli.SelfUpdateLatest" xml:space="preserve"><value>Latest Release:  v{0} ({1}, ETag304={2})</value></data>
+  <data name="Cli.SelfUpdateUpToDate" xml:space="preserve"><value>Hangar is already up to date.</value></data>
+  <data name="Cli.SelfUpdateAvailable" xml:space="preserve"><value>Update available: v{0} -&gt; v{1}</value></data>
+  <data name="Cli.SelfUpdateReleaseUrl" xml:space="preserve"><value>Release URL:     {0}</value></data>
+  <data name="Cli.DoctorRoot" xml:space="preserve"><value>Hangar Root:       {0}</value></data>
+  <data name="Cli.DoctorLanguage" xml:space="preserve"><value>Display Language:  {0} ({1})</value></data>
+  <data name="Cli.DoctorDb" xml:space="preserve"><value>SQLite DB (WAL):   {0} ({1})</value></data>
+  <data name="Cli.DoctorArch" xml:space="preserve"><value>Host Architecture: {0}</value></data>
+  <data name="Cli.Doctor7z" xml:space="preserve"><value>Native 7z.dll:     {0}</value></data>
+  <data name="Cli.Doctor7zFallback" xml:space="preserve"><value>Not installed (SharpCompress fallback active)</value></data>
+  <data name="Cli.DoctorDefender" xml:space="preserve"><value>Defender Scanner:  {0}</value></data>
+  <data name="Cli.DoctorGitHub" xml:space="preserve"><value>GitHub PAT Vault:  {0}</value></data>
+  <data name="Cli.DoctorGitLab" xml:space="preserve"><value>GitLab PAT Vault:  {0}</value></data>
+  <data name="Cli.DoctorAnonymous" xml:space="preserve"><value>Anonymous (ETag 304 active)</value></data>
+  <data name="Cli.DoctorProvider" xml:space="preserve"><value>Provider {0,-10} {1} ({2})</value></data>
+  <data name="Cli.DoctorScoop" xml:space="preserve"><value>Scoop Buckets:     {0}</value></data>
+  <data name="Cli.DoctorDbOk" xml:space="preserve"><value>OK</value></data>
+  <data name="Cli.DoctorDbMissing" xml:space="preserve"><value>Missing</value></data>
+  <data name="Cli.TokenStored" xml:space="preserve"><value>Stored token securely in Windows Credential Manager ({0}).</value></data>
+  <data name="Cli.TokenDeleted" xml:space="preserve"><value>Deleted token ({0}).</value></data>
+  <data name="Cli.TokenNotFound" xml:space="preserve"><value>No stored token found for {0}.</value></data>
+  <data name="Cli.PathAdded" xml:space="preserve"><value>Added {0} to user PATH and broadcast WM_SETTINGCHANGE.</value></data>
+  <data name="Cli.PathAlreadyPresent" xml:space="preserve"><value>{0} is already present in user PATH.</value></data>
+  <data name="Cli.PathRemoved" xml:space="preserve"><value>Removed Hangar shims from user PATH.</value></data>
+  <data name="Cli.PathNotPresent" xml:space="preserve"><value>Hangar shims token was not in user PATH.</value></data>
+  <data name="Cli.VerifyFile" xml:space="preserve"><value>File:         {0}</value></data>
+  <data name="Cli.VerifySha256" xml:space="preserve"><value>SHA-256:      {0}</value></data>
+  <data name="Cli.VerifyAuthenticode" xml:space="preserve"><value>Authenticode: {0} ({1}) — {2}</value></data>
+  <data name="Cli.VerifyMotw" xml:space="preserve"><value>MOTW ADS:     {0}</value></data>
+  <data name="Cli.VerifyMotwPresent" xml:space="preserve"><value>Present (Zone.Identifier)</value></data>
+  <data name="Cli.VerifyMotwAbsent" xml:space="preserve"><value>Absent</value></data>
+  <data name="Cli.VerifyChecksum" xml:space="preserve"><value>Checksum:     {0}</value></data>
+  <data name="Cli.VerifyMatch" xml:space="preserve"><value>MATCH</value></data>
+  <data name="Cli.VerifyMismatch" xml:space="preserve"><value>MISMATCH (expected {0})</value></data>
+  <data name="Cli.VerifyDefender" xml:space="preserve"><value>Defender:     {0} — {1}</value></data>
+</root>

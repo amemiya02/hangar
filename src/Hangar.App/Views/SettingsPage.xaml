@@ -8,9 +8,29 @@
     <ScrollViewer>
         <StackPanel Spacing="16">
             <StackPanel>
-                <TextBlock Text="Settings, Security &amp; Audit Trail" Style="{StaticResource PageTitleStyle}" />
-                <TextBlock Text="Auto-updates, zero PATH pollution, Windows Credential Manager PAT storage, proxy/mirror configuration, and SQLite audit history." Style="{StaticResource PageSubtitleStyle}" />
+                <TextBlock Text="{x:Bind Loc.SettingsTitle, Mode=OneWay}" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock Text="{x:Bind Loc.SettingsSubtitle, Mode=OneWay}" Style="{StaticResource PageSubtitleStyle}" />
             </StackPanel>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="240" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Loc.SettingsLanguageCardTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="{x:Bind Loc.SettingsLanguageCardDescription, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ComboBox
+                        Grid.Column="1"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Center"
+                        DisplayMemberPath="Label"
+                        ItemsSource="{x:Bind ViewModel.LanguageOptions}"
+                        SelectedItem="{x:Bind ViewModel.SelectedLanguage, Mode=TwoWay}" />
+                </Grid>
+            </Border>
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="10">
@@ -18,7 +38,7 @@
                         <Image Source="ms-appx:///Assets/Hangar.png" Width="28" Height="28" VerticalAlignment="Center" />
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="Hangar Application Updates" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock Text="{x:Bind Loc.SettingsAppUpdateTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
                                     <TextBlock Text="{x:Bind ViewModel.CurrentAppVersion, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                 </Border>
@@ -27,8 +47,8 @@
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Button Content="Check for App Update" Command="{x:Bind ViewModel.CheckAppUpdateCommand}" />
-                        <Button Content="Download, Update &amp; Restart" Style="{StaticResource AccentButtonStyle}" IsEnabled="{x:Bind ViewModel.IsAppUpdateAvailable, Mode=OneWay}" Command="{x:Bind ViewModel.ApplyAppUpdateAndRestartCommand}" />
+                        <Button Content="{x:Bind Loc.SettingsCheckAppUpdateButton, Mode=OneWay}" Command="{x:Bind ViewModel.CheckAppUpdateCommand}" />
+                        <Button Content="{x:Bind Loc.SettingsApplyAppUpdateButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" IsEnabled="{x:Bind ViewModel.IsAppUpdateAvailable, Mode=OneWay}" Command="{x:Bind ViewModel.ApplyAppUpdateAndRestartCommand}" />
                         <ProgressRing IsActive="{x:Bind ViewModel.IsCheckingAppUpdate, Mode=OneWay}" Width="18" Height="18" VerticalAlignment="Center" />
                     </StackPanel>
                 </StackPanel>
@@ -36,10 +56,10 @@
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="Environment &amp; Zero PATH Pollution" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Loc.SettingsEnvCardTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <TextBlock Text="{x:Bind ViewModel.HangarRoot, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Button Content="Ensure %LocalAppData%\Hangar\shims in User PATH" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.EnsureShimsInPathCommand}" />
+                        <Button Content="{x:Bind Loc.SettingsEnsurePathButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.EnsureShimsInPathCommand}" />
                         <TextBlock Text="{x:Bind ViewModel.DefenderStatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </StackPanel>
@@ -47,7 +67,7 @@
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Windows Credential Manager Vault (Tokens Never Stored in Plaintext)" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Loc.SettingsVaultCardTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
 
                     <TextBlock Text="{x:Bind ViewModel.GitHubTokenStatus, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <Grid ColumnSpacing="8">
@@ -56,9 +76,9 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <PasswordBox Grid.Column="0" PlaceholderText="GitHub Personal Access Token (optional — ETag 304 saves quota)" Password="{x:Bind ViewModel.GitHubTokenInput, Mode=TwoWay}" />
-                        <Button Grid.Column="1" Content="Store in Vault" Command="{x:Bind ViewModel.SaveGitHubTokenCommand}" />
-                        <Button Grid.Column="2" Content="Delete" Command="{x:Bind ViewModel.DeleteGitHubTokenCommand}" />
+                        <PasswordBox Grid.Column="0" PlaceholderText="{x:Bind Loc.SettingsGitHubTokenPlaceholder, Mode=OneWay}" Password="{x:Bind ViewModel.GitHubTokenInput, Mode=TwoWay}" />
+                        <Button Grid.Column="1" Content="{x:Bind Loc.SettingsStoreInVaultButton, Mode=OneWay}" Command="{x:Bind ViewModel.SaveGitHubTokenCommand}" />
+                        <Button Grid.Column="2" Content="{x:Bind Loc.CommonDelete, Mode=OneWay}" Command="{x:Bind ViewModel.DeleteGitHubTokenCommand}" />
                     </Grid>
 
                     <TextBlock Text="{x:Bind ViewModel.GitLabTokenStatus, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -68,19 +88,19 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <PasswordBox Grid.Column="0" PlaceholderText="GitLab Personal Access Token (optional)" Password="{x:Bind ViewModel.GitLabTokenInput, Mode=TwoWay}" />
-                        <Button Grid.Column="1" Content="Store in Vault" Command="{x:Bind ViewModel.SaveGitLabTokenCommand}" />
-                        <Button Grid.Column="2" Content="Delete" Command="{x:Bind ViewModel.DeleteGitLabTokenCommand}" />
+                        <PasswordBox Grid.Column="0" PlaceholderText="{x:Bind Loc.SettingsGitLabTokenPlaceholder, Mode=OneWay}" Password="{x:Bind ViewModel.GitLabTokenInput, Mode=TwoWay}" />
+                        <Button Grid.Column="1" Content="{x:Bind Loc.SettingsStoreInVaultButton, Mode=OneWay}" Command="{x:Bind ViewModel.SaveGitLabTokenCommand}" />
+                        <Button Grid.Column="2" Content="{x:Bind Loc.CommonDelete, Mode=OneWay}" Command="{x:Bind ViewModel.DeleteGitLabTokenCommand}" />
                     </Grid>
                 </StackPanel>
             </Border>
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Resilient Networking (Proxy &amp; Mirror Prefix)" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBox Header="Custom HTTP/SOCKS5 Proxy URL (leave blank to inherit Windows system proxy)" PlaceholderText="http://127.0.0.1:7890 or socks5://127.0.0.1:1080" Text="{x:Bind ViewModel.ProxyUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBox Header="Mirror URL Prefix (optional)" PlaceholderText="https://mirror.example.com/" Text="{x:Bind ViewModel.MirrorPrefix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <Button Content="Save Network Settings" Command="{x:Bind ViewModel.SaveNetworkSettingsCommand}" />
+                    <TextBlock Text="{x:Bind Loc.SettingsNetworkCardTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBox Header="{x:Bind Loc.SettingsProxyHeader, Mode=OneWay}" PlaceholderText="http://127.0.0.1:7890 or socks5://127.0.0.1:1080" Text="{x:Bind ViewModel.ProxyUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox Header="{x:Bind Loc.SettingsMirrorHeader, Mode=OneWay}" PlaceholderText="https://mirror.example.com/" Text="{x:Bind ViewModel.MirrorPrefix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button Content="{x:Bind Loc.SettingsSaveNetworkButton, Mode=OneWay}" Command="{x:Bind ViewModel.SaveNetworkSettingsCommand}" />
                 </StackPanel>
             </Border>
 
@@ -88,7 +108,7 @@
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Recent SQLite Audit Logs" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Loc.SettingsAuditCardTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <ListView ItemsSource="{x:Bind ViewModel.RecentAuditLogs}" SelectionMode="None" MaxHeight="260">
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="domain:AuditLogRecord">

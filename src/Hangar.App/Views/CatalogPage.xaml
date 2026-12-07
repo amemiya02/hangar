@@ -14,8 +14,8 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
-            <TextBlock Text="Unified Package Catalog" Style="{StaticResource PageTitleStyle}" />
-            <TextBlock Text="Search across WinGet COM API, local Scoop Git buckets, and GitHub Releases simultaneously." Style="{StaticResource PageSubtitleStyle}" />
+            <TextBlock Text="{x:Bind Loc.CatalogTitle, Mode=OneWay}" Style="{StaticResource PageTitleStyle}" />
+            <TextBlock Text="{x:Bind Loc.CatalogSubtitle, Mode=OneWay}" Style="{StaticResource PageSubtitleStyle}" />
         </StackPanel>
 
         <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}">
@@ -28,18 +28,19 @@
 
                 <TextBox
                     Grid.Column="0"
-                    PlaceholderText="Search packages (e.g., ripgrep, Git.Git, neovim, fd)..."
+                    PlaceholderText="{x:Bind Loc.CatalogSearchPlaceholder, Mode=OneWay}"
                     Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                 <ComboBox
                     Grid.Column="1"
                     HorizontalAlignment="Stretch"
+                    DisplayMemberPath="Label"
                     ItemsSource="{x:Bind ViewModel.ProviderFilters}"
                     SelectedItem="{x:Bind ViewModel.SelectedProviderFilter, Mode=TwoWay}" />
 
                 <Button
                     Grid.Column="2"
-                    Content="Search"
+                    Content="{x:Bind Loc.CommonSearch, Mode=OneWay}"
                     Style="{StaticResource AccentButtonStyle}"
                     Command="{x:Bind ViewModel.SearchCommand}" />
             </Grid>
@@ -76,7 +77,7 @@
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind LatestVersion}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <Button Content="Install" Click="InstallButton_Click" Tag="{x:Bind}" />
+                                <Button Content="{Binding Source={StaticResource Loc}, Path=CommonInstall}" Click="InstallButton_Click" Tag="{x:Bind}" />
                             </StackPanel>
                         </Grid>
                     </Border>

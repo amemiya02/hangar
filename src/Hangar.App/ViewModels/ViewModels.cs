@@ -5,6 +5,7 @@ using Hangar.App.Services;
 using Hangar.Core.Declarative;
 using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
+using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
 using Hangar.Core.Persistence;
 using Hangar.Core.Runtime;
@@ -12,32 +13,57 @@ using Hangar.Core.Security;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class CatalogViewModel(
-    PackageOrchestrator orchestrator,
-    DialogService dialogService) : ObservableObject
+public sealed partial class CatalogViewModel : ObservableObject
 {
+    private readonly PackageOrchestrator _orchestrator;
+    private readonly DialogService _dialogService;
+
     [ObservableProperty] public partial string SearchQuery { get; set; } = string.Empty;
-    [ObservableProperty] public partial string SelectedProviderFilter { get; set; } = "All";
+    [ObservableProperty] public partial LocalizedOption? SelectedProviderFilter { get; set; }
     [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = "Search packages across WinGet (COM), Scoop (Native JSON), and GitHub Releases.";
+    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
     public ObservableCollection<PackageSearchResult> Results { get; } = [];
-    public string[] ProviderFilters { get; } = ["All", "WinGet", "Scoop", "Portable"];
+    public ObservableCollection<LocalizedOption> ProviderFilters { get; } = [];
+
+    public CatalogViewModel(PackageOrchestrator orchestrator, DialogService dialogService)
+    {
+        _orchestrator = orchestrator;
+        _dialogService = dialogService;
+        RefreshLocalizedText(resetStatus: true);
+        HangarLocalizer.LanguageChanged += () => RefreshLocalizedText(resetStatus: Results.Count == 0 && !IsBusy);
+    }
+
+    private void RefreshLocalizedText(bool resetStatus)
+    {
+        string activeValue = SelectedProviderFilter?.Value ?? "All";
+        ProviderFilters.Clear();
+        ProviderFilters.Add(new LocalizedOption("All", HangarLocalizer.Get("Common.All")));
+        ProviderFilters.Add(new LocalizedOption("WinGet", HangarLocalizer.Get("Common.ProviderWinGet")));
+        ProviderFilters.Add(new LocalizedOption("Scoop", HangarLocalizer.Get("Common.ProviderScoop")));
+        ProviderFilters.Add(new LocalizedOption("Portable", HangarLocalizer.Get("Common.ProviderPortable")));
+        SelectedProviderFilter = ProviderFilters.FirstOrDefault(o => o.Value == activeValue) ?? ProviderFilters[0];
+
+        if (resetStatus)
+        {
+            StatusText = HangarLocalizer.Get("Catalog.StatusInitial");
+        }
+    }
 
     [RelayCommand]
     private async Task SearchAsync(CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(SearchQuery))
         {
-            StatusText = "Enter a package name, ID, or GitHub repository keyword to search.";
+            StatusText = HangarLocalizer.Get("Catalog.StatusEmptyQuery");
             return;
         }
 
         IsBusy = true;
-        StatusText = $"Searching '{SearchQuery}'...";
+        StatusText = HangarLocalizer.Format("Catalog.StatusSearching", SearchQuery);
         try
         {
-            PackageProviderKind? filter = SelectedProviderFilter switch
+            PackageProviderKind? filter = SelectedProviderFilter?.Value switch
             {
                 "WinGet" => PackageProviderKind.WinGet,
                 "Scoop" => PackageProviderKind.Scoop,
@@ -45,18 +71,18 @@ public sealed partial class CatalogViewModel(
                 _ => null
             };
 
-            var found = await orchestrator.SearchAllAsync(SearchQuery, filter, 20, cancellationToken);
+            var found = await _orchestrator.SearchAllAsync(SearchQuery, filter, 20, cancellationToken);
             Results.Clear();
             foreach (var item in found)
             {
                 Results.Add(item);
             }
 
-            StatusText = $"Found {Results.Count} package(s).";
+            StatusText = HangarLocalizer.Format("Catalog.StatusFound", Results.Count);
         }
         catch (Exception ex)
         {
-            StatusText = $"Search failed: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Catalog.StatusSearchFailed", ex.Message);
         }
         finally
         {
@@ -72,18 +98,18 @@ public sealed partial class CatalogViewModel(
             return;
         }
 
-        bool confirmed = await dialogService.ConfirmMotwRemovalAsync(item.DisplayName, $"{item.Provider}/{item.Source}");
+        bool confirmed = await _dialogService.ConfirmMotwRemovalAsync(item.DisplayName, $"{item.Provider}/{item.Source}");
         if (!confirmed)
         {
             return;
         }
 
         IsBusy = true;
-        StatusText = $"Installing {item.DisplayName}...";
+        StatusText = HangarLocalizer.Format("Catalog.StatusInstalling", item.DisplayName);
         try
         {
             var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
-            var result = await orchestrator.InstallAsync(item.Provider, new PackageInstallRequest
+            var result = await _orchestrator.InstallAsync(item.Provider, new PackageInstallRequest
             {
                 PackageId = item.PackageId,
                 Source = item.Source,
@@ -91,11 +117,11 @@ public sealed partial class CatalogViewModel(
                 ConfirmedMotwRemoval = true
             }, progress, cancellationToken);
 
-            StatusText = result.Message ?? (result.Succeeded ? "Installed." : "Install failed.");
+            StatusText = result.Message ?? HangarLocalizer.Get(result.Succeeded ? "Catalog.StatusInstalled" : "Catalog.StatusInstallFailed");
         }
         catch (Exception ex)
         {
-            StatusText = $"Install error: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Catalog.StatusInstallError", ex.Message);
         }
         finally
         {
@@ -104,20 +130,40 @@ public sealed partial class CatalogViewModel(
     }
 }
 
-public sealed partial class InstalledViewModel(
-    PackageOrchestrator orchestrator,
-    HangarRepository repository,
-    PortableRuntimeService portableRuntime) : ObservableObject
+public sealed partial class InstalledViewModel : ObservableObject
 {
+    private readonly PackageOrchestrator _orchestrator;
+    private readonly HangarRepository _repository;
+    private readonly PortableRuntimeService _portableRuntime;
     private List<InstalledPackageRecord> _allItems = [];
 
     [ObservableProperty] public partial string FilterText { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = "Click Refresh to enumerate WinGet COM, Scoop, and Portable packages.";
+    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial InstalledPackageRecord? SelectedPackage { get; set; }
 
     public ObservableCollection<InstalledPackageRecord> FilteredPackages { get; } = [];
     public ObservableCollection<PackageVersionRecord> SelectedVersionHistory { get; } = [];
+
+    public InstalledViewModel(
+        PackageOrchestrator orchestrator,
+        HangarRepository repository,
+        PortableRuntimeService portableRuntime)
+    {
+        _orchestrator = orchestrator;
+        _repository = repository;
+        _portableRuntime = portableRuntime;
+        StatusText = HangarLocalizer.Get("Installed.StatusInitial");
+        HangarLocalizer.LanguageChanged += () =>
+        {
+            if (!IsBusy)
+            {
+                StatusText = _allItems.Count > 0
+                    ? HangarLocalizer.Format("Installed.StatusLoaded", _allItems.Count)
+                    : HangarLocalizer.Get("Installed.StatusInitial");
+            }
+        };
+    }
 
     partial void OnFilterTextChanged(string value) => ApplyFilter();
 
@@ -130,17 +176,17 @@ public sealed partial class InstalledViewModel(
     private async Task RefreshAsync(CancellationToken cancellationToken)
     {
         IsBusy = true;
-        StatusText = "Loading installed packages via WinGet COM, native Scoop JSON, and SQLite...";
+        StatusText = HangarLocalizer.Get("Installed.StatusLoading");
         try
         {
-            var items = await orchestrator.GetAllInstalledAsync(cancellationToken: cancellationToken);
+            var items = await _orchestrator.GetAllInstalledAsync(cancellationToken: cancellationToken);
             _allItems = items.ToList();
             ApplyFilter();
-            StatusText = $"Loaded {_allItems.Count} installed packages.";
+            StatusText = HangarLocalizer.Format("Installed.StatusLoaded", _allItems.Count);
         }
         catch (Exception ex)
         {
-            StatusText = $"Failed to enumerate packages: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Installed.StatusLoadFailed", ex.Message);
         }
         finally
         {
@@ -157,16 +203,16 @@ public sealed partial class InstalledViewModel(
         }
 
         IsBusy = true;
-        StatusText = $"Uninstalling {pkg.DisplayName} (preserving persist data)...";
+        StatusText = HangarLocalizer.Format("Installed.StatusUninstalling", pkg.DisplayName);
         try
         {
-            var res = await orchestrator.UninstallAsync(pkg.Provider, new PackageUninstallRequest
+            var res = await _orchestrator.UninstallAsync(pkg.Provider, new PackageUninstallRequest
             {
                 PackageId = pkg.PackageId,
                 Source = pkg.Source,
                 PurgePersistData = false
             }, cancellationToken: cancellationToken);
-            StatusText = res.Message ?? "Uninstall finished.";
+            StatusText = res.Message ?? HangarLocalizer.Get("Installed.StatusUninstalled");
             if (res.Succeeded)
             {
                 await RefreshAsync(cancellationToken);
@@ -174,7 +220,7 @@ public sealed partial class InstalledViewModel(
         }
         catch (Exception ex)
         {
-            StatusText = $"Uninstall failed: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Installed.StatusUninstallFailed", ex.Message);
         }
         finally
         {
@@ -193,8 +239,8 @@ public sealed partial class InstalledViewModel(
         IsBusy = true;
         try
         {
-            var res = await portableRuntime.RollbackAsync(SelectedPackage.PackageId, version.Version, SelectedPackage.Source, cancellationToken: cancellationToken);
-            StatusText = res.Message ?? "Rollback finished.";
+            var res = await _portableRuntime.RollbackAsync(SelectedPackage.PackageId, version.Version, SelectedPackage.Source, cancellationToken: cancellationToken);
+            StatusText = res.Message ?? HangarLocalizer.Get("Installed.StatusRollbackDone");
             await RefreshAsync(cancellationToken);
         }
         finally
@@ -211,7 +257,7 @@ public sealed partial class InstalledViewModel(
             return;
         }
 
-        var versions = await repository.GetVersionHistoryAsync(pkg.Id);
+        var versions = await _repository.GetVersionHistoryAsync(pkg.Id);
         foreach (var v in versions)
         {
             SelectedVersionHistory.Add(v);
@@ -235,23 +281,40 @@ public sealed partial class InstalledViewModel(
     }
 }
 
-public sealed partial class UpdatesViewModel(
-    PackageOrchestrator orchestrator,
-    DialogService dialogService) : ObservableObject
+public sealed partial class UpdatesViewModel : ObservableObject
 {
+    private readonly PackageOrchestrator _orchestrator;
+    private readonly DialogService _dialogService;
+
     [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = "ETag 304 caching prevents GitHub rate-limit exhaustion during checks.";
+    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
     public ObservableCollection<PackageUpdateInfo> Updates { get; } = [];
+
+    public UpdatesViewModel(PackageOrchestrator orchestrator, DialogService dialogService)
+    {
+        _orchestrator = orchestrator;
+        _dialogService = dialogService;
+        StatusText = HangarLocalizer.Get("Updates.StatusInitial");
+        HangarLocalizer.LanguageChanged += () =>
+        {
+            if (!IsBusy)
+            {
+                StatusText = Updates.Count > 0
+                    ? HangarLocalizer.Format("Updates.StatusFound", Updates.Count)
+                    : HangarLocalizer.Get("Updates.StatusInitial");
+            }
+        };
+    }
 
     [RelayCommand]
     private async Task CheckUpdatesAsync(CancellationToken cancellationToken)
     {
         IsBusy = true;
-        StatusText = "Checking WinGet COM, Scoop buckets, and ETag-cached GitHub/GitLab releases...";
+        StatusText = HangarLocalizer.Get("Updates.StatusChecking");
         try
         {
-            var items = await orchestrator.CheckAllUpdatesAsync(cancellationToken: cancellationToken);
+            var items = await _orchestrator.CheckAllUpdatesAsync(cancellationToken: cancellationToken);
             Updates.Clear();
             foreach (var u in items)
             {
@@ -259,12 +322,12 @@ public sealed partial class UpdatesViewModel(
             }
 
             StatusText = Updates.Count == 0
-                ? "Everything is up to date."
-                : $"{Updates.Count} update(s) available.";
+                ? HangarLocalizer.Get("Updates.StatusUpToDate")
+                : HangarLocalizer.Format("Updates.StatusFound", Updates.Count);
         }
         catch (Exception ex)
         {
-            StatusText = $"Update check failed: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Updates.StatusCheckFailed", ex.Message);
         }
         finally
         {
@@ -281,11 +344,11 @@ public sealed partial class UpdatesViewModel(
         }
 
         IsBusy = true;
-        StatusText = $"Upgrading {item.DisplayName} ({item.InstalledVersion} -> {item.AvailableVersion})...";
+        StatusText = HangarLocalizer.Format("Updates.StatusUpgrading", item.DisplayName, item.InstalledVersion, item.AvailableVersion);
         try
         {
             var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
-            var res = await orchestrator.UpgradeAsync(item.Provider, new PackageUpgradeRequest
+            var res = await _orchestrator.UpgradeAsync(item.Provider, new PackageUpgradeRequest
             {
                 PackageId = item.PackageId,
                 Source = item.Source,
@@ -294,10 +357,10 @@ public sealed partial class UpdatesViewModel(
 
             if (res.DeferredSwap && res.LockingProcesses is { Count: > 0 })
             {
-                bool closeNow = await dialogService.ConfirmCloseLockingProcessesAsync(item.DisplayName, res.LockingProcesses);
+                bool closeNow = await _dialogService.ConfirmCloseLockingProcessesAsync(item.DisplayName, res.LockingProcesses);
                 if (closeNow)
                 {
-                    res = await orchestrator.UpgradeAsync(item.Provider, new PackageUpgradeRequest
+                    res = await _orchestrator.UpgradeAsync(item.Provider, new PackageUpgradeRequest
                     {
                         PackageId = item.PackageId,
                         Source = item.Source,
@@ -307,7 +370,7 @@ public sealed partial class UpdatesViewModel(
                 }
             }
 
-            StatusText = res.Message ?? "Upgrade complete.";
+            StatusText = res.Message ?? HangarLocalizer.Get("Updates.StatusUpgradeDone");
             if (res.Succeeded && !res.DeferredSwap)
             {
                 Updates.Remove(item);
@@ -330,34 +393,73 @@ public sealed partial class UpdatesViewModel(
     }
 }
 
-public sealed partial class PortableViewModel(
-    IPortableReleaseProvider portableProvider,
-    HeuristicAssetScorer assetScorer,
-    HangarRepository repository,
-    DialogService dialogService) : ObservableObject
+public sealed partial class PortableViewModel : ObservableObject
 {
+    private readonly IPortableReleaseProvider _portableProvider;
+    private readonly HeuristicAssetScorer _assetScorer;
+    private readonly HangarRepository _repository;
+    private readonly DialogService _dialogService;
+    private ReleaseDescriptor? _lastRelease;
+
     [ObservableProperty] public partial string RepoOrUrl { get; set; } = "BurntSushi/ripgrep";
     [ObservableProperty] public partial string AppId { get; set; } = string.Empty;
     [ObservableProperty] public partial string CustomRule { get; set; } = string.Empty;
-    [ObservableProperty] public partial string SelectedMatchMode { get; set; } = "Heuristic";
+    [ObservableProperty] public partial LocalizedOption? SelectedMatchMode { get; set; }
     [ObservableProperty] public partial string ShimsSpec { get; set; } = string.Empty;
     [ObservableProperty] public partial string PersistSpec { get; set; } = string.Empty;
     [ObservableProperty] public partial bool RunDefenderScan { get; set; }
     [ObservableProperty] public partial bool RequireChecksum { get; set; }
     [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = "Inspect any GitHub/GitLab repository to preview heuristic asset scoring or test Regex/Glob rules.";
+    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial string LatestTagInfo { get; set; } = string.Empty;
 
-    private ReleaseDescriptor? _lastRelease;
-
-    public string[] MatchModes { get; } = ["Heuristic", "Regex", "Glob"];
+    public ObservableCollection<LocalizedOption> MatchModes { get; } = [];
     public ObservableCollection<AssetScoreResult> ScoredAssets { get; } = [];
     public ObservableCollection<InstalledPackageRecord> PortableApps { get; } = [];
+
+    public PortableViewModel(
+        IPortableReleaseProvider portableProvider,
+        HeuristicAssetScorer assetScorer,
+        HangarRepository repository,
+        DialogService dialogService)
+    {
+        _portableProvider = portableProvider;
+        _assetScorer = assetScorer;
+        _repository = repository;
+        _dialogService = dialogService;
+        RefreshLocalizedText(resetStatus: true);
+        HangarLocalizer.LanguageChanged += () => RefreshLocalizedText(resetStatus: _lastRelease is null && !IsBusy);
+    }
+
+    private void RefreshLocalizedText(bool resetStatus)
+    {
+        string activeValue = SelectedMatchMode?.Value ?? "Heuristic";
+        MatchModes.Clear();
+        MatchModes.Add(new LocalizedOption("Heuristic", HangarLocalizer.Get("Common.MatchHeuristic")));
+        MatchModes.Add(new LocalizedOption("Regex", HangarLocalizer.Get("Common.MatchRegex")));
+        MatchModes.Add(new LocalizedOption("Glob", HangarLocalizer.Get("Common.MatchGlob")));
+        SelectedMatchMode = MatchModes.FirstOrDefault(o => o.Value == activeValue) ?? MatchModes[0];
+
+        if (_lastRelease is not null)
+        {
+            LatestTagInfo = HangarLocalizer.Format(
+                "Portable.LatestTagInfo",
+                _lastRelease.Repository,
+                _lastRelease.TagName,
+                _lastRelease.Assets.Count,
+                _lastRelease.FromNotModifiedCache);
+            ReScoreLastRelease();
+        }
+        else if (resetStatus)
+        {
+            StatusText = HangarLocalizer.Get("Portable.StatusInitial");
+        }
+    }
 
     [RelayCommand]
     private async Task LoadPortableAppsAsync(CancellationToken cancellationToken)
     {
-        var list = await repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken);
+        var list = await _repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken);
         PortableApps.Clear();
         foreach (var item in list)
         {
@@ -374,17 +476,22 @@ public sealed partial class PortableViewModel(
         }
 
         IsBusy = true;
-        StatusText = $"Fetching latest release for {RepoOrUrl} (ETag cached)...";
+        StatusText = HangarLocalizer.Format("Portable.StatusFetching", RepoOrUrl);
         try
         {
-            _lastRelease = await portableProvider.GetLatestReleaseAsync(RepoOrUrl.Trim(), cancellationToken: cancellationToken);
-            LatestTagInfo = $"{_lastRelease.Repository} {_lastRelease.TagName} ({_lastRelease.Assets.Count} assets, ETag304={_lastRelease.FromNotModifiedCache})";
+            _lastRelease = await _portableProvider.GetLatestReleaseAsync(RepoOrUrl.Trim(), cancellationToken: cancellationToken);
+            LatestTagInfo = HangarLocalizer.Format(
+                "Portable.LatestTagInfo",
+                _lastRelease.Repository,
+                _lastRelease.TagName,
+                _lastRelease.Assets.Count,
+                _lastRelease.FromNotModifiedCache);
             ReScoreLastRelease();
-            StatusText = "Asset scoring complete.";
+            StatusText = HangarLocalizer.Get("Portable.StatusScoringDone");
         }
         catch (Exception ex)
         {
-            StatusText = $"Inspection failed: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Portable.StatusInspectFailed", ex.Message);
         }
         finally
         {
@@ -401,8 +508,8 @@ public sealed partial class PortableViewModel(
             return;
         }
 
-        var mode = EnumDatabaseConversions.ParseAssetMatchMode(SelectedMatchMode);
-        var scored = assetScorer.ScoreAssets(
+        var mode = EnumDatabaseConversions.ParseAssetMatchMode(SelectedMatchMode?.Value ?? "Heuristic");
+        var scored = _assetScorer.ScoreAssets(
             _lastRelease.Assets,
             EnumDatabaseConversions.GetHostArchitecture(),
             string.IsNullOrWhiteSpace(CustomRule) ? null : CustomRule.Trim(),
@@ -423,7 +530,7 @@ public sealed partial class PortableViewModel(
         }
 
         string effectiveId = string.IsNullOrWhiteSpace(AppId) ? RepoOrUrl.Trim() : AppId.Trim();
-        bool confirmed = await dialogService.ConfirmMotwRemovalAsync(effectiveId, RepoOrUrl);
+        bool confirmed = await _dialogService.ConfirmMotwRemovalAsync(effectiveId, RepoOrUrl);
         if (!confirmed)
         {
             return;
@@ -445,10 +552,10 @@ public sealed partial class PortableViewModel(
 
             var mode = string.IsNullOrWhiteSpace(CustomRule)
                 ? AssetMatchMode.Heuristic
-                : EnumDatabaseConversions.ParseAssetMatchMode(SelectedMatchMode);
+                : EnumDatabaseConversions.ParseAssetMatchMode(SelectedMatchMode?.Value ?? "Heuristic");
 
             var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
-            var res = await portableProvider.InstallAsync(new PackageInstallRequest
+            var res = await _portableProvider.InstallAsync(new PackageInstallRequest
             {
                 PackageId = effectiveId,
                 RepoUrl = RepoOrUrl.Trim(),
@@ -461,12 +568,12 @@ public sealed partial class PortableViewModel(
                 ConfirmedMotwRemoval = true
             }, progress, cancellationToken);
 
-            StatusText = res.Message ?? "Portable install finished.";
+            StatusText = res.Message ?? HangarLocalizer.Get("Portable.StatusInstalled");
             await LoadPortableAppsAsync(cancellationToken);
         }
         catch (Exception ex)
         {
-            StatusText = $"Portable install error: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Portable.StatusInstallError", ex.Message);
         }
         finally
         {
@@ -475,36 +582,56 @@ public sealed partial class PortableViewModel(
     }
 }
 
-public sealed partial class RehydrationViewModel(
-    PackageOrchestrator orchestrator,
-    RehydrationEngine rehydrationEngine,
-    HangarPaths paths,
-    DialogService dialogService) : ObservableObject
+public sealed partial class RehydrationViewModel : ObservableObject
 {
-    [ObservableProperty] public partial string ManifestPath { get; set; } = paths.DefaultManifestPath;
+    private readonly PackageOrchestrator _orchestrator;
+    private readonly RehydrationEngine _rehydrationEngine;
+    private readonly DialogService _dialogService;
+
+    [ObservableProperty] public partial string ManifestPath { get; set; }
     [ObservableProperty] public partial string ManifestToml { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial double ProgressPercent { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = "Export your current machine state or load a hangar.toml manifest to compute the diff.";
+    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
     public ObservableCollection<RehydrationAction> PlannedActions { get; } = [];
     public ObservableCollection<string> ExecutionLog { get; } = [];
+
+    public RehydrationViewModel(
+        PackageOrchestrator orchestrator,
+        RehydrationEngine rehydrationEngine,
+        HangarPaths paths,
+        DialogService dialogService)
+    {
+        _orchestrator = orchestrator;
+        _rehydrationEngine = rehydrationEngine;
+        _dialogService = dialogService;
+        ManifestPath = paths.DefaultManifestPath;
+        StatusText = HangarLocalizer.Get("Rehydration.StatusInitial");
+        HangarLocalizer.LanguageChanged += () =>
+        {
+            if (!IsBusy && PlannedActions.Count == 0 && ExecutionLog.Count == 0)
+            {
+                StatusText = HangarLocalizer.Get("Rehydration.StatusInitial");
+            }
+        };
+    }
 
     [RelayCommand]
     private async Task ExportCurrentMachineAsync(CancellationToken cancellationToken)
     {
         IsBusy = true;
-        StatusText = "Exporting WinGet, Scoop, and Portable state to hangar.toml...";
+        StatusText = HangarLocalizer.Get("Rehydration.StatusExporting");
         try
         {
-            var manifest = await orchestrator.ExportManifestAsync(includeLiveExternalProviders: true, cancellationToken: cancellationToken);
+            var manifest = await _orchestrator.ExportManifestAsync(includeLiveExternalProviders: true, cancellationToken: cancellationToken);
             ManifestToml = HangarTomlSerializer.Serialize(manifest);
             await HangarTomlSerializer.WriteFileAsync(ManifestPath, manifest, cancellationToken);
-            StatusText = $"Exported machine state to {ManifestPath}.";
+            StatusText = HangarLocalizer.Format("Rehydration.StatusExported", ManifestPath);
         }
         catch (Exception ex)
         {
-            StatusText = $"Export failed: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Rehydration.StatusExportFailed", ex.Message);
         }
         finally
         {
@@ -523,7 +650,7 @@ public sealed partial class RehydrationViewModel(
             }
             else
             {
-                StatusText = "Manifest editor is empty and file does not exist.";
+                StatusText = HangarLocalizer.Get("Rehydration.StatusEmptyEditor");
                 return;
             }
         }
@@ -532,7 +659,7 @@ public sealed partial class RehydrationViewModel(
         try
         {
             var manifest = HangarTomlSerializer.Parse(ManifestToml);
-            var plan = await rehydrationEngine.PlanAsync(manifest, includeLiveExternalProviders: true, cancellationToken);
+            var plan = await _rehydrationEngine.PlanAsync(manifest, includeLiveExternalProviders: true, cancellationToken);
 
             PlannedActions.Clear();
             foreach (var action in plan.Actions)
@@ -541,12 +668,12 @@ public sealed partial class RehydrationViewModel(
             }
 
             StatusText = plan.HasChanges
-                ? $"Diff computed: {plan.Actions.Count} action(s) planned, {plan.UnchangedPackageKeys.Count} unchanged."
-                : $"Machine state is fully converged ({plan.UnchangedPackageKeys.Count} unchanged).";
+                ? HangarLocalizer.Format("Rehydration.StatusDiffChanges", plan.Actions.Count, plan.UnchangedPackageKeys.Count)
+                : HangarLocalizer.Format("Rehydration.StatusDiffConverged", plan.UnchangedPackageKeys.Count);
         }
         catch (Exception ex)
         {
-            StatusText = $"TOML parse/diff failed: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Rehydration.StatusDiffFailed", ex.Message);
         }
         finally
         {
@@ -562,7 +689,9 @@ public sealed partial class RehydrationViewModel(
             return;
         }
 
-        bool confirmed = await dialogService.ConfirmMotwRemovalAsync("hangar.toml Rehydration", ManifestPath);
+        bool confirmed = await _dialogService.ConfirmMotwRemovalAsync(
+            HangarLocalizer.Get("Rehydration.ConfirmTarget"),
+            ManifestPath);
         if (!confirmed)
         {
             return;
@@ -581,7 +710,7 @@ public sealed partial class RehydrationViewModel(
                 ExecutionLog.Add($"[{p.CompletedCount}/{p.TotalCount}] {p.CurrentItem}: {p.StatusMessage}");
             });
 
-            var summary = await rehydrationEngine.ApplyAsync(
+            var summary = await _rehydrationEngine.ApplyAsync(
                 manifest,
                 confirmedMotwRemoval: true,
                 includeLiveExternalProviders: true,
@@ -589,11 +718,15 @@ public sealed partial class RehydrationViewModel(
                 cancellationToken: cancellationToken);
 
             ProgressPercent = 100;
-            StatusText = $"Rehydration complete in {summary.TotalDuration.TotalSeconds:F1}s: {summary.SucceededCount} succeeded, {summary.FailedCount} failed.";
+            StatusText = HangarLocalizer.Format(
+                "Rehydration.StatusComplete",
+                summary.TotalDuration.TotalSeconds,
+                summary.SucceededCount,
+                summary.FailedCount);
         }
         catch (Exception ex)
         {
-            StatusText = $"Rehydration error: {ex.Message}";
+            StatusText = HangarLocalizer.Format("Rehydration.StatusError", ex.Message);
         }
         finally
         {
@@ -602,49 +735,143 @@ public sealed partial class RehydrationViewModel(
     }
 }
 
-public sealed partial class SettingsViewModel(
-    HangarPaths paths,
-    HangarRepository repository,
-    CredentialVaultService vault,
-    DefenderScanner defenderScanner,
-    SelfUpdateService selfUpdateService) : ObservableObject
+public sealed partial class SettingsViewModel : ObservableObject
 {
+    private readonly HangarRepository _repository;
+    private readonly CredentialVaultService _vault;
+    private readonly DefenderScanner _defenderScanner;
+    private readonly SelfUpdateService _selfUpdateService;
     private SelfUpdateCheckResult? _lastAppUpdateCheck;
+    private bool _suppressLanguageChange;
 
-    [ObservableProperty] public partial string HangarRoot { get; set; } = paths.RootDirectory;
+    [ObservableProperty] public partial string HangarRoot { get; set; }
     [ObservableProperty] public partial string CurrentAppVersion { get; set; } = $"v{SelfUpdateService.GetCurrentVersion()}";
-    [ObservableProperty] public partial string AppUpdateStatus { get; set; } = $"Checks GitHub Releases ({SelfUpdateService.DefaultRepository}) with ETag 304 caching and SHA-256 verification.";
+    [ObservableProperty] public partial string AppUpdateStatus { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsAppUpdateAvailable { get; set; }
     [ObservableProperty] public partial bool IsCheckingAppUpdate { get; set; }
-    [ObservableProperty] public partial string GitHubTokenStatus { get; set; } = "Checking...";
-    [ObservableProperty] public partial string GitLabTokenStatus { get; set; } = "Checking...";
+    [ObservableProperty] public partial LocalizedOption? SelectedLanguage { get; set; }
+    [ObservableProperty] public partial string GitHubTokenStatus { get; set; } = string.Empty;
+    [ObservableProperty] public partial string GitLabTokenStatus { get; set; } = string.Empty;
     [ObservableProperty] public partial string GitHubTokenInput { get; set; } = string.Empty;
     [ObservableProperty] public partial string GitLabTokenInput { get; set; } = string.Empty;
     [ObservableProperty] public partial string ProxyUrl { get; set; } = string.Empty;
     [ObservableProperty] public partial string MirrorPrefix { get; set; } = string.Empty;
     [ObservableProperty] public partial string DefenderStatusText { get; set; } = string.Empty;
-    [ObservableProperty] public partial string StatusText { get; set; } = "Tokens are stored exclusively in Windows Credential Manager (CredWriteW/CredReadW).";
+    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
+    public ObservableCollection<LocalizedOption> LanguageOptions { get; } = [];
     public ObservableCollection<AuditLogRecord> RecentAuditLogs { get; } = [];
+
+    public SettingsViewModel(
+        HangarPaths paths,
+        HangarRepository repository,
+        CredentialVaultService vault,
+        DefenderScanner defenderScanner,
+        SelfUpdateService selfUpdateService)
+    {
+        _repository = repository;
+        _vault = vault;
+        _defenderScanner = defenderScanner;
+        _selfUpdateService = selfUpdateService;
+        HangarRoot = paths.RootDirectory;
+
+        RefreshLocalizedLabels(resetStatuses: true);
+        HangarLocalizer.LanguageChanged += () => RefreshLocalizedLabels(resetStatuses: false);
+    }
+
+    partial void OnSelectedLanguageChanged(LocalizedOption? value)
+    {
+        if (_suppressLanguageChange || value is null)
+        {
+            return;
+        }
+
+        _ = ApplyLanguagePreferenceAsync(value.Value);
+    }
+
+    private async Task ApplyLanguagePreferenceAsync(string languageCode)
+    {
+        await _repository.SetProviderSettingAsync(
+            HangarLocalizer.SettingsProviderKey,
+            HangarLocalizer.SettingsLanguageKey,
+            languageCode);
+
+        HangarLocalizer.SetLanguage(languageCode);
+        StatusText = HangarLocalizer.Get("Settings.StatusLanguageUpdated");
+    }
+
+    private void RefreshLocalizedLabels(bool resetStatuses)
+    {
+        _suppressLanguageChange = true;
+        try
+        {
+            string activePref = HangarLocalizer.CurrentLanguagePreference;
+            LanguageOptions.Clear();
+            LanguageOptions.Add(new LocalizedOption(HangarLocalizer.AutoLanguage, HangarLocalizer.Get("Settings.LanguageAuto")));
+            LanguageOptions.Add(new LocalizedOption(HangarLocalizer.EnglishLanguage, HangarLocalizer.Get("Settings.LanguageEnglish")));
+            LanguageOptions.Add(new LocalizedOption(HangarLocalizer.ChineseSimplifiedLanguage, HangarLocalizer.Get("Settings.LanguageChinese")));
+            SelectedLanguage = LanguageOptions.FirstOrDefault(o =>
+                string.Equals(o.Value, activePref, StringComparison.OrdinalIgnoreCase)) ?? LanguageOptions[0];
+        }
+        finally
+        {
+            _suppressLanguageChange = false;
+        }
+
+        if (_lastAppUpdateCheck is not null)
+        {
+            AppUpdateStatus = _lastAppUpdateCheck.IsUpdateAvailable
+                ? HangarLocalizer.Format(
+                    "Settings.AppUpdateAvailable",
+                    _lastAppUpdateCheck.CurrentVersion,
+                    _lastAppUpdateCheck.LatestVersion,
+                    _lastAppUpdateCheck.SelectedAsset?.Name ?? HangarLocalizer.Get("Settings.AppUpdateArchiveFallback"))
+                : HangarLocalizer.Format(
+                    "Settings.AppUpdateUpToDate",
+                    _lastAppUpdateCheck.CurrentVersion,
+                    _lastAppUpdateCheck.LatestVersion);
+        }
+        else if (resetStatuses || !IsCheckingAppUpdate)
+        {
+            AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateInitial", SelfUpdateService.DefaultRepository);
+        }
+
+        GitHubTokenStatus = _vault.HasSecret(CredentialVaultService.GitHubTargetName)
+            ? HangarLocalizer.Get("Settings.TokenConfigured")
+            : HangarLocalizer.Get("Settings.TokenAnonymous");
+        GitLabTokenStatus = _vault.HasSecret(CredentialVaultService.GitLabTargetName)
+            ? HangarLocalizer.Get("Settings.TokenConfigured")
+            : HangarLocalizer.Get("Settings.TokenAnonymous");
+        DefenderStatusText = _defenderScanner.ResolveMpCmdRunPath() ?? HangarLocalizer.Get("Common.Unavailable");
+
+        if (resetStatuses)
+        {
+            StatusText = HangarLocalizer.Get("Settings.StatusInitial");
+        }
+    }
 
     [RelayCommand]
     private async Task CheckAppUpdateAsync(CancellationToken cancellationToken)
     {
         IsCheckingAppUpdate = true;
-        AppUpdateStatus = $"Checking {SelfUpdateService.DefaultRepository} for newer Hangar releases...";
+        AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateChecking", SelfUpdateService.DefaultRepository);
         try
         {
-            var check = await selfUpdateService.CheckForUpdateAsync(cancellationToken: cancellationToken);
+            var check = await _selfUpdateService.CheckForUpdateAsync(cancellationToken: cancellationToken);
             _lastAppUpdateCheck = check;
             IsAppUpdateAvailable = check.IsUpdateAvailable;
             AppUpdateStatus = check.IsUpdateAvailable
-                ? $"Update available: v{check.CurrentVersion} -> v{check.LatestVersion} ({check.SelectedAsset?.Name ?? "release archive"})"
-                : $"Hangar v{check.CurrentVersion} is up to date (latest: v{check.LatestVersion}).";
+                ? HangarLocalizer.Format(
+                    "Settings.AppUpdateAvailable",
+                    check.CurrentVersion,
+                    check.LatestVersion,
+                    check.SelectedAsset?.Name ?? HangarLocalizer.Get("Settings.AppUpdateArchiveFallback"))
+                : HangarLocalizer.Format("Settings.AppUpdateUpToDate", check.CurrentVersion, check.LatestVersion);
         }
         catch (Exception ex)
         {
             IsAppUpdateAvailable = false;
-            AppUpdateStatus = $"Update check failed: {ex.Message}";
+            AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateCheckFailed", ex.Message);
         }
         finally
         {
@@ -668,7 +895,7 @@ public sealed partial class SettingsViewModel(
         try
         {
             var progress = new Progress<OperationProgress>(p => AppUpdateStatus = $"[{p.Stage}] {p.Message}");
-            var result = await selfUpdateService.DownloadStageAndLaunchUpdaterAsync(
+            var result = await _selfUpdateService.DownloadStageAndLaunchUpdaterAsync(
                 _lastAppUpdateCheck,
                 relaunchExecutableOverride: Environment.ProcessPath,
                 progress: progress,
@@ -682,7 +909,7 @@ public sealed partial class SettingsViewModel(
         }
         catch (Exception ex)
         {
-            AppUpdateStatus = $"Self-update failed: {ex.Message}";
+            AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateFailed", ex.Message);
         }
         finally
         {
@@ -693,18 +920,12 @@ public sealed partial class SettingsViewModel(
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
-        GitHubTokenStatus = vault.HasSecret(CredentialVaultService.GitHubTargetName)
-            ? "Configured in Windows Credential Manager"
-            : "Not configured (anonymous + ETag 304 active)";
-        GitLabTokenStatus = vault.HasSecret(CredentialVaultService.GitLabTargetName)
-            ? "Configured in Windows Credential Manager"
-            : "Not configured (anonymous + ETag 304 active)";
+        RefreshLocalizedLabels(resetStatuses: false);
 
-        ProxyUrl = await repository.GetProviderSettingAsync("network", "proxy_url", cancellationToken) ?? string.Empty;
-        MirrorPrefix = await repository.GetProviderSettingAsync("network", "mirror_prefix", cancellationToken) ?? string.Empty;
-        DefenderStatusText = defenderScanner.ResolveMpCmdRunPath() ?? "Unavailable";
+        ProxyUrl = await _repository.GetProviderSettingAsync("network", "proxy_url", cancellationToken) ?? string.Empty;
+        MirrorPrefix = await _repository.GetProviderSettingAsync("network", "mirror_prefix", cancellationToken) ?? string.Empty;
 
-        var logs = await repository.GetRecentAuditLogsAsync(50, cancellationToken);
+        var logs = await _repository.GetRecentAuditLogsAsync(50, cancellationToken);
         RecentAuditLogs.Clear();
         foreach (var l in logs)
         {
@@ -720,17 +941,17 @@ public sealed partial class SettingsViewModel(
             return;
         }
 
-        vault.StoreSecret(CredentialVaultService.GitHubTargetName, GitHubTokenInput.Trim());
+        _vault.StoreSecret(CredentialVaultService.GitHubTargetName, GitHubTokenInput.Trim());
         GitHubTokenInput = string.Empty;
-        StatusText = "Saved GitHub token to Windows Credential Manager.";
+        StatusText = HangarLocalizer.Get("Settings.StatusSavedGitHubToken");
         await LoadAsync(cancellationToken);
     }
 
     [RelayCommand]
     private async Task DeleteGitHubTokenAsync(CancellationToken cancellationToken)
     {
-        vault.DeleteSecret(CredentialVaultService.GitHubTargetName);
-        StatusText = "Removed GitHub token from Windows Credential Manager.";
+        _vault.DeleteSecret(CredentialVaultService.GitHubTargetName);
+        StatusText = HangarLocalizer.Get("Settings.StatusRemovedGitHubToken");
         await LoadAsync(cancellationToken);
     }
 
@@ -742,26 +963,26 @@ public sealed partial class SettingsViewModel(
             return;
         }
 
-        vault.StoreSecret(CredentialVaultService.GitLabTargetName, GitLabTokenInput.Trim());
+        _vault.StoreSecret(CredentialVaultService.GitLabTargetName, GitLabTokenInput.Trim());
         GitLabTokenInput = string.Empty;
-        StatusText = "Saved GitLab token to Windows Credential Manager.";
+        StatusText = HangarLocalizer.Get("Settings.StatusSavedGitLabToken");
         await LoadAsync(cancellationToken);
     }
 
     [RelayCommand]
     private async Task DeleteGitLabTokenAsync(CancellationToken cancellationToken)
     {
-        vault.DeleteSecret(CredentialVaultService.GitLabTargetName);
-        StatusText = "Removed GitLab token from Windows Credential Manager.";
+        _vault.DeleteSecret(CredentialVaultService.GitLabTargetName);
+        StatusText = HangarLocalizer.Get("Settings.StatusRemovedGitLabToken");
         await LoadAsync(cancellationToken);
     }
 
     [RelayCommand]
     private async Task SaveNetworkSettingsAsync(CancellationToken cancellationToken)
     {
-        await repository.SetProviderSettingAsync("network", "proxy_url", ProxyUrl.Trim(), cancellationToken);
-        await repository.SetProviderSettingAsync("network", "mirror_prefix", MirrorPrefix.Trim(), cancellationToken);
-        StatusText = "Saved network proxy and mirror prefix settings.";
+        await _repository.SetProviderSettingAsync("network", "proxy_url", ProxyUrl.Trim(), cancellationToken);
+        await _repository.SetProviderSettingAsync("network", "mirror_prefix", MirrorPrefix.Trim(), cancellationToken);
+        StatusText = HangarLocalizer.Get("Settings.StatusSavedNetwork");
     }
 
     [RelayCommand]
@@ -769,7 +990,7 @@ public sealed partial class SettingsViewModel(
     {
         bool changed = UserPathManager.EnsureShimsDirectoryInUserPath();
         StatusText = changed
-            ? $"Added {UserPathManager.CanonicalShimsToken} to user PATH and broadcast WM_SETTINGCHANGE."
-            : $"{UserPathManager.CanonicalShimsToken} is already configured in user PATH.";
+            ? HangarLocalizer.Format("Settings.StatusPathAdded", UserPathManager.CanonicalShimsToken)
+            : HangarLocalizer.Format("Settings.StatusPathAlreadySet", UserPathManager.CanonicalShimsToken);
     }
 }
