@@ -1,0 +1,34 @@
+<Project>
+  <PropertyGroup>
+    <Company>Hangar Project</Company>
+    <Product>Hangar</Product>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <Copyright>Copyright (c) 2026 Hangar Project</Copyright>
+
+    <!-- .NET 10 LTS with modern C# 13/14 features -->
+    <HangarTargetFramework>net10.0-windows10.0.26100.0</HangarTargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <Features>strict</Features>
+    <Platforms>x64;ARM64;AnyCPU</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+
+    <!-- Reduce noise from Windows-specific platform compatibility checks since Hangar is Windows-native -->
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+
+    <!-- Avoid noisy CA analyzers that conflict with pragmatic native Windows systems code -->
+    <NoWarn>$(NoWarn);CA1848;CA1308;CA2007;CA1062;CA1711;CA1031;CA1819;CA1056;CA1054;CA1716;CA1724;CA1822;CA1303;CA1002</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>embedded</DebugType>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>

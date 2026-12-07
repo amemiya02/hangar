@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Hangar.App.Views.PortablePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:discovery="using:Hangar.Core.Discovery">
+
+    <ScrollViewer>
+        <StackPanel Spacing="16">
+            <StackPanel>
+                <TextBlock Text="Portable Runtime &amp; Release Scorer" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock Text="Install any GitHub/GitLab Release or archive with immutable versions, NTFS Junctions, persist mappings, and native C++23 shims." Style="{StaticResource PageSubtitleStyle}" />
+            </StackPanel>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox
+                            Grid.Column="0"
+                            Header="GitHub Repo (owner/repo), GitLab URL, or Direct Archive URL"
+                            Text="{x:Bind ViewModel.RepoOrUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBox
+                            Grid.Column="1"
+                            Header="App ID (optional)"
+                            PlaceholderText="Auto-derived from repo"
+                            Text="{x:Bind ViewModel.AppId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <Button
+                            Grid.Column="2"
+                            VerticalAlignment="Bottom"
+                            Content="Inspect Assets"
+                            Command="{x:Bind ViewModel.InspectReleaseCommand}" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <ComboBox
+                            Grid.Column="0"
+                            Header="Asset Match Mode"
+                            HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Bind ViewModel.MatchModes}"
+                            SelectedItem="{x:Bind ViewModel.SelectedMatchMode, Mode=TwoWay}" />
+
+                        <TextBox
+                            Grid.Column="1"
+                            Header="Custom Regex or Glob Override (persisted for future updates)"
+                            PlaceholderText="e.g., .*x86_64-pc-windows-msvc\.zip$ or *-win64-*.7z"
+                            Text="{x:Bind ViewModel.CustomRule, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <Button
+                            Grid.Column="2"
+                            VerticalAlignment="Bottom"
+                            Content="Test Rule"
+                            Command="{x:Bind ViewModel.ReScoreLastReleaseCommand}" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox
+                            Grid.Column="0"
+                            Header="Shims (comma-separated: name=relpath.exe)"
+                            PlaceholderText="rg=rg.exe"
+                            Text="{x:Bind ViewModel.ShimsSpec, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBox
+                            Grid.Column="1"
+                            Header="Persist Paths (comma-separated relative dirs/files)"
+                            PlaceholderText="config, settings.toml"
+                            Text="{x:Bind ViewModel.PersistSpec, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Spacing="20">
+                        <CheckBox Content="Require SHA-256 Checksum Asset" IsChecked="{x:Bind ViewModel.RequireChecksum, Mode=TwoWay}" />
+                        <CheckBox Content="Run Windows Defender On-Demand Scan" IsChecked="{x:Bind ViewModel.RunDefenderScan, Mode=TwoWay}" />
+                        <Button
+                            Content="Verify &amp; Install Portable App"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Command="{x:Bind ViewModel.InstallPortableCommand}" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="18" Height="18" />
+                        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Heuristic Asset Scorer Preview" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind ViewModel.LatestTagInfo, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                    <ListView ItemsSource="{x:Bind ViewModel.ScoredAssets}" SelectionMode="None" MaxHeight="360">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="discovery:AssetScoreResult">
+                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10" Margin="0,3">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{x:Bind Asset.Name}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                            <TextBlock Text="{x:Bind DetailSummary}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Column="1" Text="{x:Bind ScoreDisplay}" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

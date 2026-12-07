@@ -1,0 +1,36 @@
+# Build outputs
+bin/
+obj/
+out/
+build/
+cmake-build-*/
+artifacts/
+*.user
+*.suo
+*.cache
+*.log
+*.nupkg
+*.snupkg
+*.vsidx
+
+# IDE / Editors
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# Native CMake / MSVC outputs
+src/Hangar.Shim/build/
+src/Hangar.Shim/out/
+
+# Test results
+TestResults/
+coverage/
+*.trx
+*.coverage
+
+# Local runtime state / temp files
+.hangar-test/
+*.db
+*.db-shm
+*.db-wal

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(HangarTargetFramework)</TargetFramework>
+    <RootNamespace>Hangar.Providers</RootNamespace>
+    <AssemblyName>Hangar.Providers</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Deploy Microsoft.Management.Deployment.dll (OutOfProc WinRT Activation Factory) transitively to CLI, App, and Tests -->
+    <MicrosoftManagementDeployment-FactoryLinkage>none</MicrosoftManagementDeployment-FactoryLinkage>
+    <_WinGetNativeArch Condition="'$(Platform)' == 'ARM64' or $(RuntimeIdentifier.EndsWith('-arm64'))">arm64</_WinGetNativeArch>
+    <_WinGetNativeArch Condition="'$(_WinGetNativeArch)' == ''">x64</_WinGetNativeArch>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsPackageManager.ComInterop" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PkgMicrosoft_WindowsPackageManager_ComInterop)' != ''">
+    <Content Include="$(PkgMicrosoft_WindowsPackageManager_ComInterop)\bin\win-$(_WinGetNativeArch)\native\static\Microsoft.Management.Deployment.dll"
+             Link="Microsoft.Management.Deployment.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             Visible="false" />
+    <Content Include="$(PkgMicrosoft_WindowsPackageManager_ComInterop)\lib\uap10.0\Microsoft.Management.Deployment.winmd"
+             Link="Microsoft.Management.Deployment.winmd"
+             CopyToOutputDirectory="PreserveNewest"
+             Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Hangar.Core\Hangar.Core.csproj" />
+  </ItemGroup>
+</Project>

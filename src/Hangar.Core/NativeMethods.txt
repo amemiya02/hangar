@@ -1,0 +1,47 @@
+// Windows Restart Manager API (file lock detection before atomic junction swap)
+RmStartSession
+RmRegisterResources
+RmGetList
+RmEndSession
+
+// Windows Credential Manager API (secure GitHub/GitLab PAT storage)
+CredWriteW
+CredReadW
+CredDeleteW
+CredFree
+
+// WinVerifyTrust / Authenticode signature inspection
+WinVerifyTrust
+WTHelperProvDataFromStateData
+WTHelperGetProvSignerFromChain
+WTHelperGetProvCertFromChain
+CertGetNameStringW
+CERT_NAME_SIMPLE_DISPLAY_TYPE
+
+// NTFS Junctions, Hard Links, and Reparse Point safety
+CreateHardLinkW
+CreateFileW
+DeviceIoControl
+GetFileAttributesW
+RemoveDirectoryW
+FSCTL_SET_REPARSE_POINT
+FSCTL_GET_REPARSE_POINT
+FSCTL_DELETE_REPARSE_POINT
+IO_REPARSE_TAG_MOUNT_POINT
+IO_REPARSE_TAG_SYMLINK
+
+// User PATH WM_SETTINGCHANGE broadcast
+SendMessageTimeoutW
+HWND_BROADCAST
+WM_SETTINGCHANGE
+SEND_MESSAGE_TIMEOUT_FLAGS
+
+// Start Menu Shell Shortcuts (IShellLinkW / IPersistFile)
+IShellLinkW
+IPersistFile
+ShellLink
+CoCreateInstance
+CoInitializeEx
+CoUninitialize
+CLSCTX
+COINIT

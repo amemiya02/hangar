@@ -1,0 +1,283 @@
+using System.Runtime.InteropServices;
+using Hangar.Core.Orchestration;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace Hangar.App.Services;
+
+/// <summary>
+/// Native Win32 system tray icon (Shell_NotifyIconW) and background periodic update monitor.
+/// Allows Hangar to monitor WinGet/Scoop/ETag-cached GitHub releases quietly in the background.
+/// </summary>
+public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDisposable
+{
+    private const uint TrayCallbackMessage = PInvoke.WM_APP + 101;
+    private const uint TrayIconId = 0x4847; // "HG"
+    private const nuint SubclassId = 0x484701;
+
+    private const uint CmdOpenHangar = 1001;
+    private const uint CmdCheckUpdates = 1002;
+    private const uint CmdCheckAppUpdate = 1004;
+    private const uint CmdExitHangar = 1003;
+
+    private HWND _hwnd;
+    private HICON _customIcon;
+    private SUBCLASSPROC? _subclassProc;
+    private bool _iconAdded;
+    private CancellationTokenSource? _monitorCts;
+    private Task? _monitorTask;
+
+    public event Action? ShowWindowRequested;
+    public event Action? ExitRequested;
+    public event Action? CheckAppUpdateRequested;
+    public event Action<int>? UpdatesDiscovered;
+
+    public unsafe void Initialize(nint windowHandle)
+    {
+        if (_iconAdded || windowHandle == nint.Zero)
+        {
+            return;
+        }
+
+        _hwnd = new HWND(windowHandle);
+        _subclassProc = WindowSubclassCallback;
+        PInvoke.SetWindowSubclass(_hwnd, _subclassProc, SubclassId, 0);
+
+        HICON trayIcon = LoadCustomTrayIcon();
+        var nid = new NOTIFYICONDATAW
+        {
+            cbSize = (uint)sizeof(NOTIFYICONDATAW),
+            hWnd = _hwnd,
+            uID = TrayIconId,
+            uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
+            uCallbackMessage = TrayCallbackMessage,
+            hIcon = trayIcon
+        };
+        CopyFixedString("Hangar — Native Package Manager", nid.szTip.AsSpan());
+
+        if (PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_ADD, in nid))
+        {
+            _iconAdded = true;
+        }
+
+        StartBackgroundUpdateMonitor(TimeSpan.FromHours(1));
+    }
+
+    public unsafe void ShowBalloonNotification(string title, string message)
+    {
+        if (!_iconAdded)
+        {
+            return;
+        }
+
+        var nid = new NOTIFYICONDATAW
+        {
+            cbSize = (uint)sizeof(NOTIFYICONDATAW),
+            hWnd = _hwnd,
+            uID = TrayIconId,
+            uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_INFO,
+            dwInfoFlags = NOTIFY_ICON_INFOTIP_FLAGS.NIIF_INFO
+        };
+
+        CopyFixedString(title, nid.szInfoTitle.AsSpan());
+        CopyFixedString(message, nid.szInfo.AsSpan());
+        PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
+    }
+
+    public async Task TriggerUpdateCheckNowAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var updates = await orchestrator.CheckAllUpdatesAsync(cancellationToken: cancellationToken);
+            UpdatesDiscovered?.Invoke(updates.Count);
+
+            if (updates.Count > 0)
+            {
+                string preview = string.Join(", ", updates.Take(3).Select(u => u.DisplayName));
+                if (updates.Count > 3)
+                {
+                    preview += $" +{updates.Count - 3} more";
+                }
+
+                ShowBalloonNotification(
+                    $"Hangar: {updates.Count} package update{(updates.Count == 1 ? "" : "s")} available",
+                    preview);
+            }
+        }
+        catch
+        {
+            // Keep background monitor resilient across transient offline states
+        }
+    }
+
+    private void StartBackgroundUpdateMonitor(TimeSpan interval)
+    {
+        _monitorCts?.Cancel();
+        _monitorCts?.Dispose();
+        _monitorCts = new CancellationTokenSource();
+        var ct = _monitorCts.Token;
+
+        _monitorTask = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(interval);
+            try
+            {
+                while (await timer.WaitForNextTickAsync(ct))
+                {
+                    await TriggerUpdateCheckNowAsync(ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Clean shutdown
+            }
+        }, ct);
+    }
+
+    private LRESULT WindowSubclassCallback(HWND hWnd, uint uMsg, WPARAM wParam, LPARAM lParam, nuint uIdSubclass, nuint dwRefData)
+    {
+        if (uMsg == TrayCallbackMessage)
+        {
+            uint mouseMsg = (uint)((long)lParam.Value & 0xFFFF);
+            if (mouseMsg == PInvoke.WM_LBUTTONDBLCLK)
+            {
+                ShowWindowRequested?.Invoke();
+            }
+            else if (mouseMsg is PInvoke.WM_RBUTTONUP or PInvoke.WM_CONTEXTMENU)
+            {
+                ShowContextMenu();
+            }
+
+            return new LRESULT(0);
+        }
+
+        if (uMsg == PInvoke.WM_COMMAND)
+        {
+            uint cmdId = (uint)((ulong)wParam.Value & 0xFFFF);
+            switch (cmdId)
+            {
+                case CmdOpenHangar:
+                    ShowWindowRequested?.Invoke();
+                    return new LRESULT(0);
+                case CmdCheckUpdates:
+                    _ = TriggerUpdateCheckNowAsync();
+                    return new LRESULT(0);
+                case CmdCheckAppUpdate:
+                    CheckAppUpdateRequested?.Invoke();
+                    return new LRESULT(0);
+                case CmdExitHangar:
+                    ExitRequested?.Invoke();
+                    return new LRESULT(0);
+            }
+        }
+
+        return PInvoke.DefSubclassProc(hWnd, uMsg, wParam, lParam);
+    }
+
+    private unsafe void ShowContextMenu()
+    {
+        HMENU menu = PInvoke.CreatePopupMenu();
+        if (menu.IsNull)
+        {
+            return;
+        }
+
+        try
+        {
+            AppendMenuText(menu, CmdOpenHangar, "Open Hangar");
+            AppendMenuText(menu, CmdCheckUpdates, "Check Package Updates");
+            AppendMenuText(menu, CmdCheckAppUpdate, "Check for Hangar App Update");
+            PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, default(PCWSTR));
+            AppendMenuText(menu, CmdExitHangar, "Exit Hangar");
+
+            PInvoke.GetCursorPos(out var pt);
+            PInvoke.SetForegroundWindow(_hwnd);
+            PInvoke.TrackPopupMenu(
+                menu,
+                TRACK_POPUP_MENU_FLAGS.TPM_RIGHTBUTTON | TRACK_POPUP_MENU_FLAGS.TPM_BOTTOMALIGN,
+                pt.X,
+                pt.Y,
+                0,
+                _hwnd,
+                null);
+            PInvoke.PostMessage(_hwnd, 0, default, default);
+        }
+        finally
+        {
+            PInvoke.DestroyMenu(menu);
+        }
+    }
+
+    private static unsafe void AppendMenuText(HMENU menu, uint commandId, string text)
+    {
+        fixed (char* pText = text)
+        {
+            PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_STRING, commandId, new PCWSTR(pText));
+        }
+    }
+
+    private static void CopyFixedString(string source, Span<char> destination)
+    {
+        destination.Clear();
+        int len = Math.Min(source.Length, destination.Length - 1);
+        source.AsSpan(0, len).CopyTo(destination);
+    }
+
+    public unsafe void Dispose()
+    {
+        _monitorCts?.Cancel();
+        _monitorCts?.Dispose();
+        _monitorCts = null;
+
+        if (_iconAdded)
+        {
+            var nid = new NOTIFYICONDATAW
+            {
+                cbSize = (uint)sizeof(NOTIFYICONDATAW),
+                hWnd = _hwnd,
+                uID = TrayIconId
+            };
+            PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_DELETE, in nid);
+            _iconAdded = false;
+        }
+
+        if (!_customIcon.IsNull)
+        {
+            PInvoke.DestroyIcon(_customIcon);
+            _customIcon = HICON.Null;
+        }
+
+        if (_subclassProc is not null && !_hwnd.IsNull)
+        {
+            PInvoke.RemoveWindowSubclass(_hwnd, _subclassProc, SubclassId);
+            _subclassProc = null;
+        }
+    }
+
+    private unsafe HICON LoadCustomTrayIcon()
+    {
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Hangar.ico");
+        if (File.Exists(iconPath))
+        {
+            fixed (char* pPath = iconPath)
+            {
+                HANDLE raw = PInvoke.LoadImage(
+                    HINSTANCE.Null,
+                    new PCWSTR(pPath),
+                    GDI_IMAGE_TYPE.IMAGE_ICON,
+                    32,
+                    32,
+                    IMAGE_FLAGS.LR_LOADFROMFILE);
+                if (!raw.IsNull)
+                {
+                    _customIcon = new HICON(raw.Value);
+                    return _customIcon;
+                }
+            }
+        }
+
+        return PInvoke.LoadIcon(HINSTANCE.Null, PInvoke.IDI_APPLICATION);
+    }
+}
