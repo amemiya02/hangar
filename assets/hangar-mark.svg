@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <title>Hangar — Swiss Portal H Mark</title>
+  <path d="M14 10H24V54H14L10 50V14Z" fill="#0F1117"/>
+  <path d="M40 10H50L54 14V50L50 54H40Z" fill="#0F1117"/>
+  <path d="M24 29L32 23L40 29V36L32 30L24 36Z" fill="#0F1117"/>
+  <polygon points="32,38 38,44 32,50 26,44" fill="#2563EB"/>
+</svg>
