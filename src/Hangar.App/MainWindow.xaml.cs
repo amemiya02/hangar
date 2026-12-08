@@ -1,8 +1,10 @@
 using Hangar.App.Services;
+using Hangar.App.ViewModels;
 using Hangar.App.Views;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
+using Hangar.Core.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -16,10 +18,15 @@ public sealed partial class MainWindow : Window
     private readonly SystemTrayService _trayService;
     private readonly DialogService _dialogService;
     private readonly SelfUpdateService _selfUpdateService;
+    private readonly HangarPaths _paths;
     private SelfUpdateCheckResult? _pendingAppUpdate;
+    private string _currentPageTag = "catalog";
+    private bool _postElevationResumeHandled;
     private bool _allowClose;
 
     public LocalizationProvider Loc { get; } = LocalizationProvider.Instance;
+    public bool IsElevated => PrivilegeService.IsCurrentProcessElevated();
+    public bool CanRestartAsAdmin => !IsElevated;
 
     public MainWindow()
     {
@@ -34,6 +41,7 @@ public sealed partial class MainWindow : Window
         _trayService = App.Services.GetRequiredService<SystemTrayService>();
         _dialogService = App.Services.GetRequiredService<DialogService>();
         _selfUpdateService = App.Services.GetRequiredService<SelfUpdateService>();
+        _paths = App.Services.GetRequiredService<HangarPaths>();
 
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Hangar.ico");
         if (File.Exists(iconPath))
@@ -46,6 +54,7 @@ public sealed partial class MainWindow : Window
         _trayService.ShowWindowRequested += () => DispatcherQueue.TryEnqueue(RestoreWindow);
         _trayService.ExitRequested += () => DispatcherQueue.TryEnqueue(ExitApplication);
         _trayService.CheckAppUpdateRequested += () => DispatcherQueue.TryEnqueue(() => _ = CheckForAppUpdateAsync(showUpToDateBanner: true));
+        _trayService.RestartAsAdminRequested += () => DispatcherQueue.TryEnqueue(() => _ = TryRestartAsAdministrator());
         _trayService.UpdatesDiscovered += count => DispatcherQueue.TryEnqueue(() => UpdateBadge(count));
 
         HangarLocalizer.LanguageChanged += OnLanguageChanged;
@@ -60,7 +69,55 @@ public sealed partial class MainWindow : Window
             _dialogService.XamlRoot = ContentFrame.XamlRoot;
             ApplyShellLocalization();
             _ = CheckForAppUpdateAsync(showUpToDateBanner: false);
+
+            if (!_postElevationResumeHandled &&
+                IsElevated &&
+                PrivilegeService.HasCommandLineFlag(Environment.GetCommandLineArgs(), PrivilegeService.AutoUpgradeWinGetFlag))
+            {
+                _postElevationResumeHandled = true;
+                NavigateToTag("updates");
+                var updatesVm = App.Services.GetRequiredService<UpdatesViewModel>();
+                _ = updatesVm.RunPostElevationUpgradeAllAsync();
+            }
         };
+    }
+
+    public ElevationLaunchResult TryRestartAsAdministrator(string? targetPageTag = null, bool autoUpgradeWinGet = false)
+    {
+        if (IsElevated)
+        {
+            return new ElevationLaunchResult(ElevationLaunchOutcome.AlreadyElevated);
+        }
+
+        string exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Hangar.App.exe");
+        string? explicitCliLang = PrivilegeService.ParseCommandLineOption(
+            Environment.GetCommandLineArgs(),
+            PrivilegeService.LangArgName);
+
+        string args = PrivilegeService.BuildRelaunchArguments(
+            pageTag: string.IsNullOrWhiteSpace(targetPageTag) ? _currentPageTag : targetPageTag,
+            autoUpgradeWinGet: autoUpgradeWinGet,
+            hangarRoot: _paths.RootDirectory,
+            explicitLanguage: explicitCliLang);
+
+        var result = PrivilegeService.TryRelaunchElevated(exePath, args, AppContext.BaseDirectory);
+        if (result.Outcome == ElevationLaunchOutcome.Launched)
+        {
+            DispatcherQueue.TryEnqueue(ExitApplication);
+        }
+
+        return result;
+    }
+
+    private async void TitleBarElevateButton_Click(object sender, RoutedEventArgs e)
+    {
+        var result = TryRestartAsAdministrator();
+        if (result.Outcome == ElevationLaunchOutcome.Failed)
+        {
+            await _dialogService.ShowMessageAsync(
+                HangarLocalizer.Get("Privilege.RestartAsAdmin"),
+                HangarLocalizer.Format("Privilege.Failed", result.ErrorMessage ?? "Unknown error"));
+        }
     }
 
     public void RequestRestartForSelfUpdate()
@@ -158,6 +215,7 @@ public sealed partial class MainWindow : Window
 
     private void NavigateToTag(string tag)
     {
+        _currentPageTag = tag;
         if (string.Equals(tag, "settings", StringComparison.OrdinalIgnoreCase))
         {
             NavView.SelectedItem = NavView.SettingsItem;
@@ -182,12 +240,14 @@ public sealed partial class MainWindow : Window
     {
         if (args.IsSettingsSelected)
         {
+            _currentPageTag = "settings";
             ContentFrame.Navigate(typeof(SettingsPage));
             return;
         }
 
         if (args.SelectedItemContainer?.Tag is string tag)
         {
+            _currentPageTag = tag;
             NavigateByTag(tag);
         }
     }
@@ -213,16 +273,9 @@ public sealed partial class MainWindow : Window
 
     private static string ParseInitialPageTag()
     {
-        string[] args = Environment.GetCommandLineArgs();
-        for (int i = 0; i < args.Length - 1; i++)
-        {
-            if (string.Equals(args[i], "--page", StringComparison.OrdinalIgnoreCase))
-            {
-                return args[i + 1];
-            }
-        }
-
-        return "catalog";
+        return PrivilegeService.ParseCommandLineOption(
+            Environment.GetCommandLineArgs(),
+            PrivilegeService.PageArgName) ?? "catalog";
     }
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)

@@ -289,6 +289,9 @@ public sealed partial class UpdatesViewModel : ObservableObject
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
+    public bool IsElevated => PrivilegeService.IsCurrentProcessElevated();
+    public bool CanRestartAsAdmin => !IsElevated;
+
     public ObservableCollection<PackageUpdateInfo> Updates { get; } = [];
 
     public UpdatesViewModel(PackageOrchestrator orchestrator, DialogService dialogService)
@@ -383,9 +386,67 @@ public sealed partial class UpdatesViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void RestartAsAdmin()
+    {
+        var result = App.MainWindowInstance?.TryRestartAsAdministrator("updates", autoUpgradeWinGet: false);
+        if (result is null)
+        {
+            return;
+        }
+
+        if (result.Outcome == ElevationLaunchOutcome.CancelledByUser)
+        {
+            StatusText = HangarLocalizer.Get("Privilege.Cancelled");
+        }
+        else if (result.Outcome == ElevationLaunchOutcome.Failed)
+        {
+            StatusText = HangarLocalizer.Format("Privilege.Failed", result.ErrorMessage ?? "Unknown error");
+        }
+    }
+
+    public async Task RunPostElevationUpgradeAllAsync(CancellationToken cancellationToken = default)
+    {
+        await CheckUpdatesAsync(cancellationToken);
+        var snapshot = Updates.Where(u => !u.IsPinned).ToList();
+        foreach (var item in snapshot)
+        {
+            await UpgradeSingleAsync(item, cancellationToken);
+        }
+    }
+
+    [RelayCommand]
     private async Task UpgradeAllAsync(CancellationToken cancellationToken)
     {
         var snapshot = Updates.Where(u => !u.IsPinned).ToList();
+        if (snapshot.Count == 0)
+        {
+            return;
+        }
+
+        int winGetCount = snapshot.Count(u => u.Provider == PackageProviderKind.WinGet);
+        if (!IsElevated && winGetCount > 0)
+        {
+            var choice = await _dialogService.ConfirmElevateForWinGetUpdatesAsync(winGetCount);
+            if (choice == BatchElevationChoice.Cancel)
+            {
+                return;
+            }
+
+            if (choice == BatchElevationChoice.RestartAsAdmin)
+            {
+                var launch = App.MainWindowInstance?.TryRestartAsAdministrator("updates", autoUpgradeWinGet: true);
+                if (launch?.Outcome == ElevationLaunchOutcome.Launched)
+                {
+                    return;
+                }
+
+                StatusText = launch?.Outcome == ElevationLaunchOutcome.CancelledByUser
+                    ? HangarLocalizer.Get("Privilege.Cancelled")
+                    : HangarLocalizer.Format("Privilege.Failed", launch?.ErrorMessage ?? "Unknown error");
+                return;
+            }
+        }
+
         foreach (var item in snapshot)
         {
             await UpgradeSingleAsync(item, cancellationToken);
@@ -757,7 +818,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial string ProxyUrl { get; set; } = string.Empty;
     [ObservableProperty] public partial string MirrorPrefix { get; set; } = string.Empty;
     [ObservableProperty] public partial string DefenderStatusText { get; set; } = string.Empty;
+    [ObservableProperty] public partial string PrivilegeStatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
+
+    public bool IsElevated => PrivilegeService.IsCurrentProcessElevated();
+    public bool CanRestartAsAdmin => !IsElevated;
 
     public ObservableCollection<LocalizedOption> LanguageOptions { get; } = [];
     public ObservableCollection<AuditLogRecord> RecentAuditLogs { get; } = [];
@@ -843,6 +908,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             ? HangarLocalizer.Get("Settings.TokenConfigured")
             : HangarLocalizer.Get("Settings.TokenAnonymous");
         DefenderStatusText = _defenderScanner.ResolveMpCmdRunPath() ?? HangarLocalizer.Get("Common.Unavailable");
+        PrivilegeStatusText = HangarLocalizer.Get(IsElevated ? "Privilege.StatusElevated" : "Privilege.StatusStandard");
 
         if (resetStatuses)
         {
@@ -992,5 +1058,24 @@ public sealed partial class SettingsViewModel : ObservableObject
         StatusText = changed
             ? HangarLocalizer.Format("Settings.StatusPathAdded", UserPathManager.CanonicalShimsToken)
             : HangarLocalizer.Format("Settings.StatusPathAlreadySet", UserPathManager.CanonicalShimsToken);
+    }
+
+    [RelayCommand]
+    private void RestartAsAdmin()
+    {
+        var result = App.MainWindowInstance?.TryRestartAsAdministrator("settings", autoUpgradeWinGet: false);
+        if (result is null)
+        {
+            return;
+        }
+
+        if (result.Outcome == ElevationLaunchOutcome.CancelledByUser)
+        {
+            StatusText = HangarLocalizer.Get("Privilege.Cancelled");
+        }
+        else if (result.Outcome == ElevationLaunchOutcome.Failed)
+        {
+            StatusText = HangarLocalizer.Format("Privilege.Failed", result.ErrorMessage ?? "Unknown error");
+        }
     }
 }

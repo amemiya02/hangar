@@ -99,8 +99,9 @@ No fragile `winget.exe` text scraping. No slow PowerShell polling loops. No brok
 - **Mark of the Web (MOTW) Compliance:** Preserves `Zone.Identifier` ADS until verification passes **and** the user explicitly confirms installation.
 - **Credential Safety:** Optional GitHub/GitLab PATs are stored exclusively in **Windows Credential Manager** (`CredWriteW` / `CredReadW` / `CredDeleteW`), never in plaintext config files.
 
-### 5. Self-Update with Automatic Restart & Bilingual i18n
+### 5. Self-Update with Automatic Restart, On-Demand UAC Elevation & Bilingual i18n
 - **Verified Self-Update:** Checks `amemiya02/hangar` GitHub Releases (with ETag `304 Not Modified` caching), verifies `SHA256SUMS`, stages the verified archive, launches a detached native swap worker (`hangar self-update-apply`), waits for the active Hangar process to exit cleanly, replaces the installation binaries with retry backoff, and **automatically relaunches Hangar**.
+- **On-Demand Single-UAC Elevation (Zero Startup Prompts):** Runs as a standard user by default so daily browsing, Scoop, portable runtime upgrades, drag-and-drop, and startup workflows stay frictionless. When batch-updating WinGet system packages (or via the title bar / Updates page / system tray **Restart as Admin** action), Hangar prompts for UAC once, preserves your user `--root` directory and active page, and automatically resumes batch upgrades without repeated UAC prompts.
 - **Built-in English & Simplified Chinese (`zh-CN`) i18n:** Automatically detects Windows UI language, supports instant runtime switching without restart in **Settings → Language / 语言**, and persists preferences in SQLite (`hangar lang auto|en-US|zh-CN` or `--lang`).
 
 ---

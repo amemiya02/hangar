@@ -20,7 +20,10 @@ public static class AppHost
     {
         var services = new ServiceCollection();
 
-        var paths = new HangarPaths(Environment.GetEnvironmentVariable("HANGAR_ROOT"));
+        string? cliRoot = PrivilegeService.ParseCommandLineOption(
+            Environment.GetCommandLineArgs(),
+            PrivilegeService.RootArgName);
+        var paths = new HangarPaths(cliRoot ?? Environment.GetEnvironmentVariable("HANGAR_ROOT"));
         paths.EnsureDirectoriesExist();
         var netOpts = new NetworkOptions();
 

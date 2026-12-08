@@ -260,4 +260,25 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Cli.VerifyMatch" xml:space="preserve"><value>匹配 (MATCH)</value></data>
   <data name="Cli.VerifyMismatch" xml:space="preserve"><value>不匹配 (MISMATCH，期望 {0})</value></data>
   <data name="Cli.VerifyDefender" xml:space="preserve"><value>Defender：    {0} — {1}</value></data>
+
+  <!-- On-Demand UAC Elevation -->
+  <data name="Privilege.AdminBadge" xml:space="preserve"><value>管理员模式</value></data>
+  <data name="Privilege.RestartAsAdmin" xml:space="preserve"><value>以管理员重启</value></data>
+  <data name="Privilege.RestartAsAdminTooltip" xml:space="preserve"><value>以管理员身份重启 Hangar，批量更新 WinGet 系统级软件时无需逐个确认 UAC。</value></data>
+  <data name="Privilege.ElevatedBannerTitle" xml:space="preserve"><value>当前处于管理员模式</value></data>
+  <data name="Privilege.ElevatedBannerMessage" xml:space="preserve"><value>批量更新 WinGet 系统级软件将直接继承管理员权限，不再逐个弹 UAC；便携应用与配置仍安全保存在原用户目录中。</value></data>
+  <data name="Privilege.StatusStandard" xml:space="preserve"><value>当前权限：标准用户（推荐 — 启动零 UAC 弹窗）</value></data>
+  <data name="Privilege.StatusElevated" xml:space="preserve"><value>当前权限：管理员（已提权）</value></data>
+  <data name="Privilege.Cancelled" xml:space="preserve"><value>已取消管理员提权。</value></data>
+  <data name="Privilege.Failed" xml:space="preserve"><value>以管理员身份重启失败：{0}</value></data>
+  <data name="Privilege.DialogElevateTitle" xml:space="preserve"><value>以管理员身份执行批量更新？</value></data>
+  <data name="Privilege.DialogElevateContent" xml:space="preserve"><value>待更新列表中包含 {0} 个 WinGet 软件包，普通权限下更新系统级安装程序可能会多次弹出 UAC 确认框。
+
+选择“以管理员重启并更新”只需确认一次 UAC，重启后会自动继续完成全部未锁定软件的更新。</value></data>
+  <data name="Privilege.DialogElevatePrimary" xml:space="preserve"><value>以管理员重启并更新</value></data>
+  <data name="Privilege.DialogElevateSecondary" xml:space="preserve"><value>普通权限继续</value></data>
+  <data name="Tray.RestartAsAdmin" xml:space="preserve"><value>以管理员身份重启</value></data>
+  <data name="Cli.DoctorPrivilege" xml:space="preserve"><value>进程权限级别：    {0}</value></data>
+  <data name="Cli.DoctorPrivilegeAdmin" xml:space="preserve"><value>管理员（已提权）</value></data>
+  <data name="Cli.DoctorPrivilegeUser" xml:space="preserve"><value>标准用户</value></data>
 </root>

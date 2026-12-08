@@ -564,6 +564,7 @@ rootCommand.Add(langOption);
 
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorRoot", paths.RootDirectory));
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorLanguage", HangarLocalizer.CurrentLanguagePreference, HangarLocalizer.EffectiveCulture.Name));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorPrivilege", HangarLocalizer.Get(PrivilegeService.IsCurrentProcessElevated() ? "Cli.DoctorPrivilegeAdmin" : "Cli.DoctorPrivilegeUser")));
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorDb", paths.DatabasePath, HangarLocalizer.Get(File.Exists(paths.DatabasePath) ? "Cli.DoctorDbOk" : "Cli.DoctorDbMissing")));
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorArch", EnumDatabaseConversions.GetHostArchitecture()));
         Console.WriteLine(HangarLocalizer.Format("Cli.Doctor7z", native7z is not null ? native7z.DllPath : HangarLocalizer.Get("Cli.Doctor7zFallback")));

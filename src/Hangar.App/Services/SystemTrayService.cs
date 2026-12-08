@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
+using Hangar.Core.Runtime;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.Shell;
@@ -21,6 +22,7 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
     private const uint CmdOpenHangar = 1001;
     private const uint CmdCheckUpdates = 1002;
     private const uint CmdCheckAppUpdate = 1004;
+    private const uint CmdRestartAsAdmin = 1005;
     private const uint CmdExitHangar = 1003;
 
     private HWND _hwnd;
@@ -33,6 +35,7 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
     public event Action? ShowWindowRequested;
     public event Action? ExitRequested;
     public event Action? CheckAppUpdateRequested;
+    public event Action? RestartAsAdminRequested;
     public event Action<int>? UpdatesDiscovered;
 
     public unsafe void Initialize(nint windowHandle)
@@ -186,6 +189,9 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
                 case CmdCheckAppUpdate:
                     CheckAppUpdateRequested?.Invoke();
                     return new LRESULT(0);
+                case CmdRestartAsAdmin:
+                    RestartAsAdminRequested?.Invoke();
+                    return new LRESULT(0);
                 case CmdExitHangar:
                     ExitRequested?.Invoke();
                     return new LRESULT(0);
@@ -208,6 +214,11 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
             AppendMenuText(menu, CmdOpenHangar, HangarLocalizer.Get("Tray.OpenHangar"));
             AppendMenuText(menu, CmdCheckUpdates, HangarLocalizer.Get("Tray.CheckPackageUpdates"));
             AppendMenuText(menu, CmdCheckAppUpdate, HangarLocalizer.Get("Tray.CheckAppUpdate"));
+            if (!PrivilegeService.IsCurrentProcessElevated())
+            {
+                AppendMenuText(menu, CmdRestartAsAdmin, HangarLocalizer.Get("Tray.RestartAsAdmin"));
+            }
+
             PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, default(PCWSTR));
             AppendMenuText(menu, CmdExitHangar, HangarLocalizer.Get("Tray.Exit"));
 

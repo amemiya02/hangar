@@ -4,6 +4,13 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Hangar.App.Services;
 
+public enum BatchElevationChoice
+{
+    RestartAsAdmin,
+    ContinueStandard,
+    Cancel
+}
+
 public sealed class DialogService
 {
     public XamlRoot? XamlRoot { get; set; }
@@ -50,6 +57,32 @@ public sealed class DialogService
         };
 
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    public async Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount)
+    {
+        if (XamlRoot is null)
+        {
+            return BatchElevationChoice.ContinueStandard;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = HangarLocalizer.Get("Privilege.DialogElevateTitle"),
+            Content = HangarLocalizer.Format("Privilege.DialogElevateContent", winGetUpdateCount),
+            PrimaryButtonText = HangarLocalizer.Get("Privilege.DialogElevatePrimary"),
+            SecondaryButtonText = HangarLocalizer.Get("Privilege.DialogElevateSecondary"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        return await dialog.ShowAsync() switch
+        {
+            ContentDialogResult.Primary => BatchElevationChoice.RestartAsAdmin,
+            ContentDialogResult.Secondary => BatchElevationChoice.ContinueStandard,
+            _ => BatchElevationChoice.Cancel
+        };
     }
 
     public async Task ShowMessageAsync(string title, string message)

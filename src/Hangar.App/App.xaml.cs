@@ -1,6 +1,7 @@
 using Hangar.App.Services;
 using Hangar.Core.Localization;
 using Hangar.Core.Persistence;
+using Hangar.Core.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 
@@ -18,8 +19,12 @@ public partial class App : Application
         {
             try
             {
+                string? cliRoot = PrivilegeService.ParseCommandLineOption(
+                    Environment.GetCommandLineArgs(),
+                    PrivilegeService.RootArgName);
                 string logDir = Path.Combine(
-                    Environment.GetEnvironmentVariable("HANGAR_ROOT")
+                    cliRoot
+                    ?? Environment.GetEnvironmentVariable("HANGAR_ROOT")
                     ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hangar"),
                     "logs");
                 Directory.CreateDirectory(logDir);
@@ -45,24 +50,12 @@ public partial class App : Application
         string? persistedLang = await repo.GetProviderSettingAsync(
             HangarLocalizer.SettingsProviderKey,
             HangarLocalizer.SettingsLanguageKey);
-        string? cliLang = ParseCommandLineLanguage();
+        string? cliLang = PrivilegeService.ParseCommandLineOption(
+            Environment.GetCommandLineArgs(),
+            PrivilegeService.LangArgName);
         HangarLocalizer.InitializeFromEnvironmentAndSetting(cliLang, persistedLang);
 
         MainWindowInstance = new MainWindow();
         MainWindowInstance.Activate();
-    }
-
-    private static string? ParseCommandLineLanguage()
-    {
-        string[] args = Environment.GetCommandLineArgs();
-        for (int i = 0; i < args.Length - 1; i++)
-        {
-            if (string.Equals(args[i], "--lang", StringComparison.OrdinalIgnoreCase))
-            {
-                return args[i + 1];
-            }
-        }
-
-        return null;
     }
 }

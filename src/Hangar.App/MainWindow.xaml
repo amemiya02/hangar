@@ -16,18 +16,52 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Custom Fluent TitleBar with Hangar Icon -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="14,0" VerticalAlignment="Stretch">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Image Source="ms-appx:///Assets/Hangar.png" Width="20" Height="20" VerticalAlignment="Center" />
-                <TextBlock Text="Hangar" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
-                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
-                    <TextBlock x:Name="VersionBadgeText" Text="v0.1.1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                </Border>
-                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
-                    <TextBlock Text="{x:Bind Loc.AppSubtitleTag, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Border>
-            </StackPanel>
+        <!-- Custom Fluent TitleBar with Hangar Icon and On-Demand Admin Elevation -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Grid x:Name="AppTitleBar" Grid.Column="0" Padding="14,0" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Image Source="ms-appx:///Assets/Hangar.png" Width="20" Height="20" VerticalAlignment="Center" />
+                    <TextBlock Text="Hangar" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                        <TextBlock x:Name="VersionBadgeText" Text="v0.1.1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    </Border>
+                    <Border
+                        x:Name="AdminModeBadge"
+                        Visibility="{x:Bind IsElevated, Mode=OneTime}"
+                        Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                        CornerRadius="4"
+                        Padding="6,2"
+                        VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <FontIcon Glyph="&#xEA18;" FontSize="11" Foreground="{ThemeResource SystemFillColorCautionBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{x:Bind Loc.PrivilegeAdminBadge, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Loc.AppSubtitleTag, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Border>
+                </StackPanel>
+            </Grid>
+
+            <Button
+                x:Name="TitleBarElevateButton"
+                Grid.Column="1"
+                Visibility="{x:Bind CanRestartAsAdmin, Mode=OneTime}"
+                Margin="0,0,148,0"
+                Padding="8,4"
+                VerticalAlignment="Center"
+                Click="TitleBarElevateButton_Click"
+                ToolTipService.ToolTip="{x:Bind Loc.PrivilegeRestartAsAdminTooltip, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xEA18;" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock Text="{x:Bind Loc.PrivilegeRestartAsAdmin, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
         </Grid>
 
         <!-- Automatic Self-Update Notification Banner -->

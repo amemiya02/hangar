@@ -260,4 +260,25 @@ Close these processes now to complete the atomic junction swap, or defer the swa
   <data name="Cli.VerifyMatch" xml:space="preserve"><value>MATCH</value></data>
   <data name="Cli.VerifyMismatch" xml:space="preserve"><value>MISMATCH (expected {0})</value></data>
   <data name="Cli.VerifyDefender" xml:space="preserve"><value>Defender:     {0} — {1}</value></data>
+
+  <!-- On-Demand UAC Elevation -->
+  <data name="Privilege.AdminBadge" xml:space="preserve"><value>Administrator</value></data>
+  <data name="Privilege.RestartAsAdmin" xml:space="preserve"><value>Restart as Admin</value></data>
+  <data name="Privilege.RestartAsAdminTooltip" xml:space="preserve"><value>Restart Hangar with administrator privileges so batch WinGet upgrades do not trigger repeated UAC prompts.</value></data>
+  <data name="Privilege.ElevatedBannerTitle" xml:space="preserve"><value>Running as Administrator</value></data>
+  <data name="Privilege.ElevatedBannerMessage" xml:space="preserve"><value>WinGet system upgrades will inherit elevation without repeated UAC prompts. Portable apps and settings continue using your user directory.</value></data>
+  <data name="Privilege.StatusStandard" xml:space="preserve"><value>Privilege Level: Standard User (Recommended — zero startup UAC)</value></data>
+  <data name="Privilege.StatusElevated" xml:space="preserve"><value>Privilege Level: Administrator (Elevated)</value></data>
+  <data name="Privilege.Cancelled" xml:space="preserve"><value>Administrator elevation was cancelled.</value></data>
+  <data name="Privilege.Failed" xml:space="preserve"><value>Failed to restart as administrator: {0}</value></data>
+  <data name="Privilege.DialogElevateTitle" xml:space="preserve"><value>Elevate for batch WinGet updates?</value></data>
+  <data name="Privilege.DialogElevateContent" xml:space="preserve"><value>There are {0} WinGet package update(s) ready to install. Running as a standard user may trigger separate UAC prompts for each system-wide installer.
+
+Restarting Hangar as Administrator prompts for UAC only once and automatically resumes updating all unlocked packages.</value></data>
+  <data name="Privilege.DialogElevatePrimary" xml:space="preserve"><value>Restart as Admin &amp; Update</value></data>
+  <data name="Privilege.DialogElevateSecondary" xml:space="preserve"><value>Continue as Standard User</value></data>
+  <data name="Tray.RestartAsAdmin" xml:space="preserve"><value>Restart as Administrator</value></data>
+  <data name="Cli.DoctorPrivilege" xml:space="preserve"><value>Privilege Level:   {0}</value></data>
+  <data name="Cli.DoctorPrivilegeAdmin" xml:space="preserve"><value>Administrator (Elevated)</value></data>
+  <data name="Cli.DoctorPrivilegeUser" xml:space="preserve"><value>Standard User</value></data>
 </root>

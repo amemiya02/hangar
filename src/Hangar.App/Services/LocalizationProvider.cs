@@ -129,4 +129,11 @@ public sealed class LocalizationProvider : ObservableObject
     public string SettingsMirrorHeader => HangarLocalizer.Get("Settings.MirrorHeader");
     public string SettingsSaveNetworkButton => HangarLocalizer.Get("Settings.SaveNetworkButton");
     public string SettingsAuditCardTitle => HangarLocalizer.Get("Settings.AuditCardTitle");
+
+    // On-Demand UAC Elevation
+    public string PrivilegeAdminBadge => HangarLocalizer.Get("Privilege.AdminBadge");
+    public string PrivilegeRestartAsAdmin => HangarLocalizer.Get("Privilege.RestartAsAdmin");
+    public string PrivilegeRestartAsAdminTooltip => HangarLocalizer.Get("Privilege.RestartAsAdminTooltip");
+    public string PrivilegeElevatedBannerTitle => HangarLocalizer.Get("Privilege.ElevatedBannerTitle");
+    public string PrivilegeElevatedBannerMessage => HangarLocalizer.Get("Privilege.ElevatedBannerMessage");
 }

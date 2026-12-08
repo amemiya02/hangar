@@ -10,6 +10,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -21,14 +22,31 @@
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
             <Button Content="{x:Bind Loc.UpdatesCheckButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.CheckUpdatesCommand}" />
             <Button Content="{x:Bind Loc.UpdatesUpgradeAllButton, Mode=OneWay}" Command="{x:Bind ViewModel.UpgradeAllCommand}" />
+            <Button
+                Visibility="{x:Bind ViewModel.CanRestartAsAdmin, Mode=OneTime}"
+                Command="{x:Bind ViewModel.RestartAsAdminCommand}"
+                ToolTipService.ToolTip="{x:Bind Loc.PrivilegeRestartAsAdminTooltip, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xEA18;" FontSize="13" VerticalAlignment="Center" />
+                    <TextBlock Text="{x:Bind Loc.PrivilegeRestartAsAdmin, Mode=OneWay}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
         </StackPanel>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
+        <InfoBar
+            Grid.Row="2"
+            IsOpen="{x:Bind ViewModel.IsElevated, Mode=OneWay}"
+            IsClosable="False"
+            Severity="Informational"
+            Title="{x:Bind Loc.PrivilegeElevatedBannerTitle, Mode=OneWay}"
+            Message="{x:Bind Loc.PrivilegeElevatedBannerMessage, Mode=OneWay}" />
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10">
             <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="18" Height="18" />
             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
 
-        <ListView Grid.Row="3" ItemsSource="{x:Bind ViewModel.Updates}" SelectionMode="None">
+        <ListView Grid.Row="4" ItemsSource="{x:Bind ViewModel.Updates}" SelectionMode="None">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="domain:PackageUpdateInfo">
                     <Border Style="{StaticResource CardBorderStyle}" Margin="0,4">

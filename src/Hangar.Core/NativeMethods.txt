@@ -45,3 +45,12 @@ CoInitializeEx
 CoUninitialize
 CLSCTX
 COINIT
+
+// Process UAC elevation inspection
+GetCurrentProcess
+OpenProcessToken
+GetTokenInformation
+CloseHandle
+TOKEN_ACCESS_MASK
+TOKEN_INFORMATION_CLASS
+TOKEN_ELEVATION

@@ -59,6 +59,18 @@
                     <TextBlock Text="{x:Bind Loc.SettingsEnvCardTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <TextBlock Text="{x:Bind ViewModel.HangarRoot, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock Text="{x:Bind ViewModel.PrivilegeStatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Button
+                            Visibility="{x:Bind ViewModel.CanRestartAsAdmin, Mode=OneTime}"
+                            Command="{x:Bind ViewModel.RestartAsAdminCommand}"
+                            ToolTipService.ToolTip="{x:Bind Loc.PrivilegeRestartAsAdminTooltip, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xEA18;" FontSize="13" VerticalAlignment="Center" />
+                                <TextBlock Text="{x:Bind Loc.PrivilegeRestartAsAdmin, Mode=OneWay}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
                         <Button Content="{x:Bind Loc.SettingsEnsurePathButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.EnsureShimsInPathCommand}" />
                         <TextBlock Text="{x:Bind ViewModel.DefenderStatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>

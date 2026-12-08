@@ -99,8 +99,9 @@
 - **Mark of the Web (MOTW) 合规策略：** 仅在所有校验通过**且**用户明确确认安装后，才移除 `Zone.Identifier` 备用数据流（ADS）。
 - **凭据安全：** 可选 GitHub / GitLab 个人访问令牌仅存储于 **Windows 凭据管理器**（`CredWriteW` / `CredReadW` / `CredDeleteW`），绝不明文落盘。
 
-### 5. 自动检查更新、无缝重启升级与双语 i18n
+### 5. 自动重启更新、按需单次 UAC 提权与双语 i18n
 - **安全自动更新：** 自动检查 `amemiya02/hangar` GitHub Releases（复用 ETag `304` 缓存），自动下载并强制验证 `SHA256SUMS`，提取至隔离暂存区后启动独立原生更新进程（`hangar self-update-apply`），等待主程序安全退出、带重试回退替换程序文件，随后**自动重新启动 Hangar**。
+- **按需单次 UAC 提权（启动零弹窗）：** 默认以标准用户权限运行，日常搜索、管理便携应用与 Scoop、拖放文件与开机自启均零干扰；当批量更新 WinGet 系统级软件时（或点击标题栏 / 更新页 / 系统托盘的 **「以管理员重启」**），仅需确认一次 UAC，重启后保留原用户数据目录（`--root`）与当前页面并自动继续完成整批更新，避免反复弹 UAC。
 - **内置简体中文与英文国际化（i18n）：** 默认自动跟随 Windows 系统语言，支持在**设置 → 界面语言 / Language** 中无需重启即时切换，并持久化保存至 SQLite（命令行支持 `hangar lang auto|en-US|zh-CN` 或 `--lang` 临时覆写）。
 
 ---
