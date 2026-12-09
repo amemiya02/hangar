@@ -202,6 +202,9 @@ hangar apply hangar.toml --confirm-motw
 | `hangar diff <hangar.toml>` | Compute `Desired − Actual` plan without making changes |
 | `hangar apply <hangar.toml>` | Concurrent, idempotent rehydration with retries & DSC |
 | `hangar inspect-release <repo> [--match ...]` | Inspect GitHub/GitLab assets with Heuristic Asset Scorer |
+| `hangar scan [directory]` | Discover existing portable apps inside a local folder (e.g., `E:\Tools`) |
+| `hangar adopt <folder> [--repo <owner/repo>]` | Adopt an existing portable folder into Hangar for unified tracking & safe in-place upgrades |
+| `hangar portable-dir [directory\|--reset]` | View, set, or reset the custom default directory for portable apps |
 | `hangar verify <file> [--sha256 ...] [--defender]` | Standalone SHA-256, `WinVerifyTrust`, MOTW & Defender check |
 | `hangar token set\|status\|delete <provider>` | Manage GitHub/GitLab PATs in Windows Credential Manager |
 | `hangar path ensure\|remove` | Token-level `HKCU\Environment` PATH management |

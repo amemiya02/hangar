@@ -1,4 +1,5 @@
 using Hangar.App.Services;
+using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Persistence;
 using Hangar.Core.Runtime;
@@ -47,6 +48,12 @@ public partial class App : Application
         await Services.GetRequiredService<HangarDatabase>().InitializeAsync();
 
         var repo = Services.GetRequiredService<HangarRepository>();
+        var paths = Services.GetRequiredService<HangarPaths>();
+        string? persistedAppsDir = await repo.GetProviderSettingAsync(
+            HangarPaths.SettingsProviderKey,
+            HangarPaths.SettingsAppsDirectoryKey);
+        paths.SetCustomAppsDirectory(persistedAppsDir);
+
         string? persistedLang = await repo.GetProviderSettingAsync(
             HangarLocalizer.SettingsProviderKey,
             HangarLocalizer.SettingsLanguageKey);

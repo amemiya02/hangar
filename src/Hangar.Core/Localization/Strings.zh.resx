@@ -281,4 +281,38 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Cli.DoctorPrivilege" xml:space="preserve"><value>进程权限级别：    {0}</value></data>
   <data name="Cli.DoctorPrivilegeAdmin" xml:space="preserve"><value>管理员（已提权）</value></data>
   <data name="Cli.DoctorPrivilegeUser" xml:space="preserve"><value>标准用户</value></data>
+
+  <!-- Catalog Installed Badges, Custom Portable Dir & Adoption -->
+  <data name="Catalog.BadgeInstalled" xml:space="preserve"><value>已安装</value></data>
+  <data name="Catalog.BadgeInstalledVersion" xml:space="preserve"><value>已安装 v{0}</value></data>
+  <data name="Catalog.BadgeUpdateAvailable" xml:space="preserve"><value>已安装 v{0} · 可更新</value></data>
+  <data name="Portable.AdoptCardTitle" xml:space="preserve"><value>纳管本机已有便携软件（例如 E:\Tools）</value></data>
+  <data name="Portable.AdoptCardSubtitle" xml:space="preserve"><value>扫描本地已解压的绿色软件目录并绑定 GitHub/GitLab 仓库，纳入统一清单并支持安全原地升级。</value></data>
+  <data name="Portable.AdoptScanDirHeader" xml:space="preserve"><value>待扫描目录</value></data>
+  <data name="Portable.AdoptScanDirPlaceholder" xml:space="preserve"><value>例如：E:\Tools</value></data>
+  <data name="Portable.AdoptScanButton" xml:space="preserve"><value>扫描目录</value></data>
+  <data name="Portable.AdoptFolderHeader" xml:space="preserve"><value>本地软件目录</value></data>
+  <data name="Portable.AdoptFolderPlaceholder" xml:space="preserve"><value>例如：E:\Tools\pdf-x</value></data>
+  <data name="Portable.AdoptRepoHeader" xml:space="preserve"><value>关联 GitHub / GitLab 仓库（用于检查更新）</value></data>
+  <data name="Portable.AdoptRepoPlaceholder" xml:space="preserve"><value>例如：amemiya02/pdf-x 或 https://github.com/...</value></data>
+  <data name="Portable.AdoptVersionHeader" xml:space="preserve"><value>当前版本</value></data>
+  <data name="Portable.AdoptVersionPlaceholder" xml:space="preserve"><value>自动从 .exe 识别</value></data>
+  <data name="Portable.AdoptButton" xml:space="preserve"><value>纳管并关联</value></data>
+  <data name="Portable.AdoptStatusManaged" xml:space="preserve"><value>已纳管</value></data>
+  <data name="Portable.AdoptStatusUnmanaged" xml:space="preserve"><value>待纳管</value></data>
+  <data name="Portable.AdoptScanFound" xml:space="preserve"><value>已扫描 {0}：发现 {1} 个便携软件目录。点击下方任意条目即可自动填充并绑定仓库。</value></data>
+  <data name="Portable.AdoptScanEmpty" xml:space="preserve"><value>在 {0} 中未发现包含可执行文件的便携软件目录。</value></data>
+  <data name="Portable.AdoptMissingFolder" xml:space="preserve"><value>请输入有效的本地便携软件目录路径。</value></data>
+  <data name="Portable.AdoptSuccess" xml:space="preserve"><value>已成功纳管“{0}”（v{1}），现在可在「已安装」「软件目录」与「更新」中统一查看与升级。</value></data>
+  <data name="Settings.PortableDirHeader" xml:space="preserve"><value>自定义便携软件默认安装目录（留空则使用 %LocalAppData%\Hangar\apps）</value></data>
+  <data name="Settings.PortableDirPlaceholder" xml:space="preserve"><value>例如：E:\Tools</value></data>
+  <data name="Settings.SavePortableDirButton" xml:space="preserve"><value>保存目录</value></data>
+  <data name="Settings.ResetPortableDirButton" xml:space="preserve"><value>恢复默认</value></data>
+  <data name="Settings.StatusPortableDirSaved" xml:space="preserve"><value>已保存便携软件默认目录：{0}</value></data>
+  <data name="Settings.StatusPortableDirReset" xml:space="preserve"><value>已恢复默认便携软件目录：{0}</value></data>
+  <data name="Cli.DoctorAppsDir" xml:space="preserve"><value>便携软件目录：    {0}</value></data>
+  <data name="Cli.ScanNoneFound" xml:space="preserve"><value>在 {0} 中未扫描到便携软件目录。</value></data>
+  <data name="Cli.PortableDirCurrent" xml:space="preserve"><value>当前便携软件目录：{0}</value></data>
+  <data name="Cli.PortableDirSaved" xml:space="preserve"><value>已保存便携软件目录：{0}</value></data>
+  <data name="Cli.PortableDirReset" xml:space="preserve"><value>已恢复默认便携软件目录：{0}</value></data>
 </root>

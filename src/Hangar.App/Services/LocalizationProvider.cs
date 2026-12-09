@@ -136,4 +136,22 @@ public sealed class LocalizationProvider : ObservableObject
     public string PrivilegeRestartAsAdminTooltip => HangarLocalizer.Get("Privilege.RestartAsAdminTooltip");
     public string PrivilegeElevatedBannerTitle => HangarLocalizer.Get("Privilege.ElevatedBannerTitle");
     public string PrivilegeElevatedBannerMessage => HangarLocalizer.Get("Privilege.ElevatedBannerMessage");
+
+    // Portable Adoption & Custom Directory
+    public string PortableAdoptCardTitle => HangarLocalizer.Get("Portable.AdoptCardTitle");
+    public string PortableAdoptCardSubtitle => HangarLocalizer.Get("Portable.AdoptCardSubtitle");
+    public string PortableAdoptScanDirHeader => HangarLocalizer.Get("Portable.AdoptScanDirHeader");
+    public string PortableAdoptScanDirPlaceholder => HangarLocalizer.Get("Portable.AdoptScanDirPlaceholder");
+    public string PortableAdoptScanButton => HangarLocalizer.Get("Portable.AdoptScanButton");
+    public string PortableAdoptFolderHeader => HangarLocalizer.Get("Portable.AdoptFolderHeader");
+    public string PortableAdoptFolderPlaceholder => HangarLocalizer.Get("Portable.AdoptFolderPlaceholder");
+    public string PortableAdoptRepoHeader => HangarLocalizer.Get("Portable.AdoptRepoHeader");
+    public string PortableAdoptRepoPlaceholder => HangarLocalizer.Get("Portable.AdoptRepoPlaceholder");
+    public string PortableAdoptVersionHeader => HangarLocalizer.Get("Portable.AdoptVersionHeader");
+    public string PortableAdoptVersionPlaceholder => HangarLocalizer.Get("Portable.AdoptVersionPlaceholder");
+    public string PortableAdoptButton => HangarLocalizer.Get("Portable.AdoptButton");
+    public string SettingsPortableDirHeader => HangarLocalizer.Get("Settings.PortableDirHeader");
+    public string SettingsPortableDirPlaceholder => HangarLocalizer.Get("Settings.PortableDirPlaceholder");
+    public string SettingsSavePortableDirButton => HangarLocalizer.Get("Settings.SavePortableDirButton");
+    public string SettingsResetPortableDirButton => HangarLocalizer.Get("Settings.ResetPortableDirButton");
 }

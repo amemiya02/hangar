@@ -54,6 +54,7 @@ public static class HangarComposition
             sp.GetRequiredService<HangarPaths>(),
             sp.GetRequiredService<HangarRepository>()));
         services.AddSingleton<PortableRuntimeService>();
+        services.AddSingleton<PortableAdoptionService>();
 
         // Supply-Chain Security
         services.AddSingleton<CredentialVaultService>();

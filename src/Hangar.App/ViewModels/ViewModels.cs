@@ -71,9 +71,16 @@ public sealed partial class CatalogViewModel : ObservableObject
                 _ => null
             };
 
-            var found = await _orchestrator.SearchAllAsync(SearchQuery, filter, 20, cancellationToken);
+            var searchTask = _orchestrator.SearchAllAsync(SearchQuery, filter, 20, cancellationToken);
+            var installedTask = _orchestrator.GetAllInstalledAsync(filter, cancellationToken);
+            await Task.WhenAll(searchTask, installedTask);
+
+            var enriched = PackageOrchestrator.EnrichSearchResultsWithInstalledState(
+                searchTask.Result,
+                installedTask.Result);
+
             Results.Clear();
-            foreach (var item in found)
+            foreach (var item in enriched)
             {
                 Results.Add(item);
             }
@@ -118,6 +125,19 @@ public sealed partial class CatalogViewModel : ObservableObject
             }, progress, cancellationToken);
 
             StatusText = result.Message ?? HangarLocalizer.Get(result.Succeeded ? "Catalog.StatusInstalled" : "Catalog.StatusInstallFailed");
+            if (result.Succeeded)
+            {
+                int idx = Results.IndexOf(item);
+                if (idx >= 0)
+                {
+                    Results[idx] = item with
+                    {
+                        IsInstalled = true,
+                        InstalledVersion = result.Version ?? item.LatestVersion,
+                        HasUpdateAvailable = false
+                    };
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -460,6 +480,8 @@ public sealed partial class PortableViewModel : ObservableObject
     private readonly HeuristicAssetScorer _assetScorer;
     private readonly HangarRepository _repository;
     private readonly DialogService _dialogService;
+    private readonly PortableAdoptionService _adoptionService;
+    private readonly HangarPaths _paths;
     private ReleaseDescriptor? _lastRelease;
 
     [ObservableProperty] public partial string RepoOrUrl { get; set; } = "BurntSushi/ripgrep";
@@ -473,23 +495,126 @@ public sealed partial class PortableViewModel : ObservableObject
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial string LatestTagInfo { get; set; } = string.Empty;
+    [ObservableProperty] public partial string ScanDirectoryPath { get; set; } = string.Empty;
+    [ObservableProperty] public partial ScannedPortableFolder? SelectedScannedFolder { get; set; }
+    [ObservableProperty] public partial string AdoptFolderPath { get; set; } = string.Empty;
+    [ObservableProperty] public partial string AdoptRepoUrl { get; set; } = string.Empty;
+    [ObservableProperty] public partial string AdoptVersion { get; set; } = string.Empty;
+    [ObservableProperty] public partial string AdoptStatusText { get; set; } = string.Empty;
 
     public ObservableCollection<LocalizedOption> MatchModes { get; } = [];
     public ObservableCollection<AssetScoreResult> ScoredAssets { get; } = [];
     public ObservableCollection<InstalledPackageRecord> PortableApps { get; } = [];
+    public ObservableCollection<ScannedPortableFolder> ScannedFolders { get; } = [];
 
     public PortableViewModel(
         IPortableReleaseProvider portableProvider,
         HeuristicAssetScorer assetScorer,
         HangarRepository repository,
-        DialogService dialogService)
+        DialogService dialogService,
+        PortableAdoptionService adoptionService,
+        HangarPaths paths)
     {
         _portableProvider = portableProvider;
         _assetScorer = assetScorer;
         _repository = repository;
         _dialogService = dialogService;
+        _adoptionService = adoptionService;
+        _paths = paths;
+        ScanDirectoryPath = SuggestDefaultScanDirectory(paths);
         RefreshLocalizedText(resetStatus: true);
         HangarLocalizer.LanguageChanged += () => RefreshLocalizedText(resetStatus: _lastRelease is null && !IsBusy);
+    }
+
+    partial void OnSelectedScannedFolderChanged(ScannedPortableFolder? value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        AdoptFolderPath = value.FolderPath;
+        AdoptVersion = value.DetectedVersion ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(value.ManagedRepoUrl))
+        {
+            AdoptRepoUrl = value.ManagedRepoUrl;
+        }
+    }
+
+    private static string SuggestDefaultScanDirectory(HangarPaths paths)
+    {
+        if (paths.HasCustomAppsDirectory)
+        {
+            return paths.AppsDirectory;
+        }
+
+        // If Hangar itself lives inside a user tools directory (e.g. E:\Tools\Hangar), pre-fill E:\Tools.
+        string baseDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string? parent = Path.GetDirectoryName(baseDir);
+        if (!string.IsNullOrWhiteSpace(parent) &&
+            Directory.Exists(parent) &&
+            !parent.Contains(@"\bin\", StringComparison.OrdinalIgnoreCase))
+        {
+            return parent;
+        }
+
+        return paths.AppsDirectory;
+    }
+
+    [RelayCommand]
+    private async Task ScanLocalFoldersAsync(CancellationToken cancellationToken)
+    {
+        string target = string.IsNullOrWhiteSpace(ScanDirectoryPath) ? _paths.AppsDirectory : ScanDirectoryPath.Trim();
+        var existing = await _repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken);
+        var found = _adoptionService.ScanDirectory(target, existing);
+
+        ScannedFolders.Clear();
+        foreach (var item in found)
+        {
+            ScannedFolders.Add(item);
+        }
+
+        AdoptStatusText = found.Count > 0
+            ? HangarLocalizer.Format("Portable.AdoptScanFound", target, found.Count)
+            : HangarLocalizer.Format("Portable.AdoptScanEmpty", target);
+    }
+
+    [RelayCommand]
+    private async Task AdoptLocalFolderAsync(CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(AdoptFolderPath) || !Directory.Exists(AdoptFolderPath.Trim()))
+        {
+            AdoptStatusText = HangarLocalizer.Get("Portable.AdoptMissingFolder");
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var res = await _adoptionService.AdoptExistingDirectoryAsync(new PortableAdoptRequest
+            {
+                FolderPath = AdoptFolderPath.Trim(),
+                RepoUrl = string.IsNullOrWhiteSpace(AdoptRepoUrl) ? null : AdoptRepoUrl.Trim(),
+                Version = string.IsNullOrWhiteSpace(AdoptVersion) ? null : AdoptVersion.Trim()
+            }, cancellationToken);
+
+            AdoptStatusText = res.Succeeded
+                ? HangarLocalizer.Format("Portable.AdoptSuccess", res.PackageId, res.Version ?? "-")
+                : (res.Message ?? HangarLocalizer.Get("Portable.AdoptMissingFolder"));
+
+            if (res.Succeeded)
+            {
+                await LoadPortableAppsAsync(cancellationToken);
+                if (!string.IsNullOrWhiteSpace(ScanDirectoryPath) && Directory.Exists(ScanDirectoryPath.Trim()))
+                {
+                    await ScanLocalFoldersAsync(cancellationToken);
+                }
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     private void RefreshLocalizedText(bool resetStatus)
@@ -798,6 +923,7 @@ public sealed partial class RehydrationViewModel : ObservableObject
 
 public sealed partial class SettingsViewModel : ObservableObject
 {
+    private readonly HangarPaths _paths;
     private readonly HangarRepository _repository;
     private readonly CredentialVaultService _vault;
     private readonly DefenderScanner _defenderScanner;
@@ -806,6 +932,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _suppressLanguageChange;
 
     [ObservableProperty] public partial string HangarRoot { get; set; }
+    [ObservableProperty] public partial string CustomPortableDirInput { get; set; } = string.Empty;
     [ObservableProperty] public partial string CurrentAppVersion { get; set; } = $"v{SelfUpdateService.GetCurrentVersion()}";
     [ObservableProperty] public partial string AppUpdateStatus { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsAppUpdateAvailable { get; set; }
@@ -834,11 +961,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         DefenderScanner defenderScanner,
         SelfUpdateService selfUpdateService)
     {
+        _paths = paths;
         _repository = repository;
         _vault = vault;
         _defenderScanner = defenderScanner;
         _selfUpdateService = selfUpdateService;
         HangarRoot = paths.RootDirectory;
+        CustomPortableDirInput = paths.HasCustomAppsDirectory ? paths.AppsDirectory : string.Empty;
 
         RefreshLocalizedLabels(resetStatuses: true);
         HangarLocalizer.LanguageChanged += () => RefreshLocalizedLabels(resetStatuses: false);
@@ -990,6 +1119,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         ProxyUrl = await _repository.GetProviderSettingAsync("network", "proxy_url", cancellationToken) ?? string.Empty;
         MirrorPrefix = await _repository.GetProviderSettingAsync("network", "mirror_prefix", cancellationToken) ?? string.Empty;
+        string? customAppsDir = await _repository.GetProviderSettingAsync(
+            HangarPaths.SettingsProviderKey,
+            HangarPaths.SettingsAppsDirectoryKey,
+            cancellationToken);
+        CustomPortableDirInput = customAppsDir ?? string.Empty;
 
         var logs = await _repository.GetRecentAuditLogsAsync(50, cancellationToken);
         RecentAuditLogs.Clear();
@@ -1058,6 +1192,41 @@ public sealed partial class SettingsViewModel : ObservableObject
         StatusText = changed
             ? HangarLocalizer.Format("Settings.StatusPathAdded", UserPathManager.CanonicalShimsToken)
             : HangarLocalizer.Format("Settings.StatusPathAlreadySet", UserPathManager.CanonicalShimsToken);
+    }
+
+    [RelayCommand]
+    private async Task SavePortableDirectoryAsync(CancellationToken cancellationToken)
+    {
+        string raw = CustomPortableDirInput.Trim();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            await ResetPortableDirectoryAsync(cancellationToken);
+            return;
+        }
+
+        string full = Path.GetFullPath(raw);
+        Directory.CreateDirectory(full);
+        await _repository.SetProviderSettingAsync(
+            HangarPaths.SettingsProviderKey,
+            HangarPaths.SettingsAppsDirectoryKey,
+            full,
+            cancellationToken);
+        _paths.SetCustomAppsDirectory(full);
+        CustomPortableDirInput = _paths.AppsDirectory;
+        StatusText = HangarLocalizer.Format("Settings.StatusPortableDirSaved", _paths.AppsDirectory);
+    }
+
+    [RelayCommand]
+    private async Task ResetPortableDirectoryAsync(CancellationToken cancellationToken)
+    {
+        await _repository.SetProviderSettingAsync(
+            HangarPaths.SettingsProviderKey,
+            HangarPaths.SettingsAppsDirectoryKey,
+            string.Empty,
+            cancellationToken);
+        _paths.SetCustomAppsDirectory(null);
+        CustomPortableDirInput = string.Empty;
+        StatusText = HangarLocalizer.Format("Settings.StatusPortableDirReset", _paths.AppsDirectory);
     }
 
     [RelayCommand]

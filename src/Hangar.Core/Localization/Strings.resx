@@ -281,4 +281,38 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Cli.DoctorPrivilege" xml:space="preserve"><value>Privilege Level:   {0}</value></data>
   <data name="Cli.DoctorPrivilegeAdmin" xml:space="preserve"><value>Administrator (Elevated)</value></data>
   <data name="Cli.DoctorPrivilegeUser" xml:space="preserve"><value>Standard User</value></data>
+
+  <!-- Catalog Installed Badges, Custom Portable Dir & Adoption -->
+  <data name="Catalog.BadgeInstalled" xml:space="preserve"><value>Installed</value></data>
+  <data name="Catalog.BadgeInstalledVersion" xml:space="preserve"><value>Installed v{0}</value></data>
+  <data name="Catalog.BadgeUpdateAvailable" xml:space="preserve"><value>Installed v{0} · Update</value></data>
+  <data name="Portable.AdoptCardTitle" xml:space="preserve"><value>Adopt Existing Local Portable Apps (e.g., E:\Tools)</value></data>
+  <data name="Portable.AdoptCardSubtitle" xml:space="preserve"><value>Scan an existing folder of extracted portable apps and link them to GitHub/GitLab repositories for unified tracking and safe in-place upgrades.</value></data>
+  <data name="Portable.AdoptScanDirHeader" xml:space="preserve"><value>Directory to scan</value></data>
+  <data name="Portable.AdoptScanDirPlaceholder" xml:space="preserve"><value>e.g., E:\Tools</value></data>
+  <data name="Portable.AdoptScanButton" xml:space="preserve"><value>Scan Folder</value></data>
+  <data name="Portable.AdoptFolderHeader" xml:space="preserve"><value>Local app folder</value></data>
+  <data name="Portable.AdoptFolderPlaceholder" xml:space="preserve"><value>e.g., E:\Tools\pdf-x</value></data>
+  <data name="Portable.AdoptRepoHeader" xml:space="preserve"><value>Linked GitHub / GitLab repo (for updates)</value></data>
+  <data name="Portable.AdoptRepoPlaceholder" xml:space="preserve"><value>e.g., amemiya02/pdf-x or https://github.com/...</value></data>
+  <data name="Portable.AdoptVersionHeader" xml:space="preserve"><value>Current version</value></data>
+  <data name="Portable.AdoptVersionPlaceholder" xml:space="preserve"><value>Auto-detected from .exe</value></data>
+  <data name="Portable.AdoptButton" xml:space="preserve"><value>Adopt &amp; Link</value></data>
+  <data name="Portable.AdoptStatusManaged" xml:space="preserve"><value>Managed</value></data>
+  <data name="Portable.AdoptStatusUnmanaged" xml:space="preserve"><value>Detected</value></data>
+  <data name="Portable.AdoptScanFound" xml:space="preserve"><value>Scanned {0}: found {1} portable app folder(s). Click any row below to pre-fill and link its repository.</value></data>
+  <data name="Portable.AdoptScanEmpty" xml:space="preserve"><value>No portable app folders with executables were found in {0}.</value></data>
+  <data name="Portable.AdoptMissingFolder" xml:space="preserve"><value>Enter a valid local portable app directory to adopt.</value></data>
+  <data name="Portable.AdoptSuccess" xml:space="preserve"><value>Adopted '{0}' (v{1}). It now appears in Installed, Catalog, and Updates.</value></data>
+  <data name="Settings.PortableDirHeader" xml:space="preserve"><value>Custom portable apps directory (blank uses %LocalAppData%\Hangar\apps)</value></data>
+  <data name="Settings.PortableDirPlaceholder" xml:space="preserve"><value>e.g., E:\Tools</value></data>
+  <data name="Settings.SavePortableDirButton" xml:space="preserve"><value>Save Directory</value></data>
+  <data name="Settings.ResetPortableDirButton" xml:space="preserve"><value>Reset Default</value></data>
+  <data name="Settings.StatusPortableDirSaved" xml:space="preserve"><value>Saved portable apps directory: {0}</value></data>
+  <data name="Settings.StatusPortableDirReset" xml:space="preserve"><value>Reset portable apps directory to default: {0}</value></data>
+  <data name="Cli.DoctorAppsDir" xml:space="preserve"><value>Portable Apps Dir: {0}</value></data>
+  <data name="Cli.ScanNoneFound" xml:space="preserve"><value>No portable app folders found in {0}.</value></data>
+  <data name="Cli.PortableDirCurrent" xml:space="preserve"><value>Portable apps directory: {0}</value></data>
+  <data name="Cli.PortableDirSaved" xml:space="preserve"><value>Saved portable apps directory: {0}</value></data>
+  <data name="Cli.PortableDirReset" xml:space="preserve"><value>Reset portable apps directory to default: {0}</value></data>
 </root>

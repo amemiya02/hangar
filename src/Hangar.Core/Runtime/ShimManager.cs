@@ -19,10 +19,18 @@ public sealed class ShimManager(
     private const string CliResourceName = "Hangar.Core.Shims.hangar-shim-cli.exe";
     private const string GuiResourceName = "Hangar.Core.Shims.hangar-shim-gui.exe";
 
+    public Task<ShimRegistrationRecord> CreateOrUpdateShimAsync(
+        string installedPackageId,
+        string appId,
+        ShimDefinition definition,
+        CancellationToken cancellationToken = default) =>
+        CreateOrUpdateShimAsync(installedPackageId, appId, definition, targetBaseDirectoryOverride: null, cancellationToken);
+
     public async Task<ShimRegistrationRecord> CreateOrUpdateShimAsync(
         string installedPackageId,
         string appId,
         ShimDefinition definition,
+        string? targetBaseDirectoryOverride,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installedPackageId);
@@ -39,12 +47,17 @@ public sealed class ShimManager(
 
         await DeployShimTemplateBinaryAsync(definition.Subsystem, shimExePath, cancellationToken);
 
-        // Relative path from %LocalAppData%\Hangar\shims\ to %LocalAppData%\Hangar\apps\<id>\current\<target>
-        string relativeTargetFromShims = Path.Combine("..", "apps", sanitizedAppId, "current", cleanedRelTarget);
+        // Compute path from shims\ to target executable: stays relative ("..\apps\<id>\current\<target>")
+        // under default layout and cleanly uses absolute paths across volumes (e.g. E:\Tools\pdf-x\pdf-x.exe).
+        string targetBaseDir = string.IsNullOrWhiteSpace(targetBaseDirectoryOverride)
+            ? paths.GetAppCurrentJunction(sanitizedAppId)
+            : Path.GetFullPath(targetBaseDirectoryOverride);
+        string fullTargetExe = Path.Combine(targetBaseDir, cleanedRelTarget);
+        string manifestTargetPath = Path.GetRelativePath(paths.ShimsDirectory, fullTargetExe);
 
         var sb = new StringBuilder();
         sb.Append("path = ");
-        sb.AppendLine(relativeTargetFromShims);
+        sb.AppendLine(manifestTargetPath);
         if (!string.IsNullOrWhiteSpace(definition.DefaultArgs))
         {
             sb.Append("args = ");

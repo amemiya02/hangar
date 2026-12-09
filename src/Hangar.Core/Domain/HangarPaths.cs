@@ -5,7 +5,12 @@ namespace Hangar.Core.Domain;
 /// </summary>
 public sealed class HangarPaths
 {
-    public HangarPaths(string? rootDirectory = null)
+    public const string SettingsProviderKey = "portable";
+    public const string SettingsAppsDirectoryKey = "apps_dir";
+
+    private string _appsDirectory;
+
+    public HangarPaths(string? rootDirectory = null, string? customAppsDirectory = null)
     {
         string baseDir = string.IsNullOrWhiteSpace(rootDirectory)
             ? Path.Combine(
@@ -14,7 +19,9 @@ public sealed class HangarPaths
             : Path.GetFullPath(rootDirectory);
 
         RootDirectory = baseDir;
-        AppsDirectory = Path.Combine(baseDir, "apps");
+        DefaultAppsDirectory = Path.Combine(baseDir, "apps");
+        _appsDirectory = DefaultAppsDirectory;
+        SetCustomAppsDirectory(customAppsDirectory);
         PersistDirectory = Path.Combine(baseDir, "persist");
         ShimsDirectory = Path.Combine(baseDir, "shims");
         CacheDirectory = Path.Combine(baseDir, "cache");
@@ -28,7 +35,9 @@ public sealed class HangarPaths
     }
 
     public string RootDirectory { get; }
-    public string AppsDirectory { get; }
+    public string DefaultAppsDirectory { get; }
+    public string AppsDirectory => _appsDirectory;
+    public bool HasCustomAppsDirectory => !string.Equals(_appsDirectory, DefaultAppsDirectory, StringComparison.OrdinalIgnoreCase);
     public string PersistDirectory { get; }
     public string ShimsDirectory { get; }
     public string CacheDirectory { get; }
@@ -37,6 +46,13 @@ public sealed class HangarPaths
     public string DatabasePath { get; }
     public string DefaultManifestPath { get; }
     public string StartMenuProgramsDirectory { get; }
+
+    public void SetCustomAppsDirectory(string? customDirectory)
+    {
+        _appsDirectory = string.IsNullOrWhiteSpace(customDirectory)
+            ? DefaultAppsDirectory
+            : Path.GetFullPath(customDirectory.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
 
     public string GetAppRoot(string appId) => Path.Combine(AppsDirectory, PackageKey.SanitizePortableAppId(appId));
 

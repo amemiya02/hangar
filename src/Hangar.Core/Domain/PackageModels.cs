@@ -61,7 +61,68 @@ public sealed record PackageSearchResult(
     string? LatestVersion,
     string? Description = null,
     string? HomepageUrl = null,
-    string? Publisher = null);
+    string? Publisher = null,
+    string? InstalledVersion = null,
+    bool IsInstalled = false,
+    bool HasUpdateAvailable = false)
+{
+    public string InstalledBadgeText
+    {
+        get
+        {
+            if (!IsInstalled)
+            {
+                return string.Empty;
+            }
+
+            if (HasUpdateAvailable && !string.IsNullOrWhiteSpace(InstalledVersion))
+            {
+                return Localization.HangarLocalizer.Format("Catalog.BadgeUpdateAvailable", InstalledVersion);
+            }
+
+            return !string.IsNullOrWhiteSpace(InstalledVersion)
+                ? Localization.HangarLocalizer.Format("Catalog.BadgeInstalledVersion", InstalledVersion)
+                : Localization.HangarLocalizer.Get("Catalog.BadgeInstalled");
+        }
+    }
+}
+
+public sealed record ScannedPortableFolder(
+    string FolderPath,
+    string FolderName,
+    string SuggestedAppId,
+    string? MainExecutableRelativePath,
+    string? DetectedVersion,
+    bool IsAlreadyManaged,
+    string? ManagedRepoUrl = null)
+{
+    public string SummaryLine
+    {
+        get
+        {
+            string exePart = string.IsNullOrWhiteSpace(MainExecutableRelativePath) ? "-" : MainExecutableRelativePath;
+            string verPart = string.IsNullOrWhiteSpace(DetectedVersion) ? "-" : $"v{DetectedVersion}";
+            string repoPart = string.IsNullOrWhiteSpace(ManagedRepoUrl) ? string.Empty : $" · {ManagedRepoUrl}";
+            return $"{exePart} · {verPart}{repoPart}";
+        }
+    }
+
+    public string StatusBadge => Localization.HangarLocalizer.Get(IsAlreadyManaged ? "Portable.AdoptStatusManaged" : "Portable.AdoptStatusUnmanaged");
+}
+
+public sealed record PortableAdoptRequest
+{
+    public required string FolderPath { get; init; }
+    public string? AppId { get; init; }
+    public string? DisplayName { get; init; }
+    public string? RepoUrl { get; init; }
+    public string? Source { get; init; }
+    public string? Version { get; init; }
+    public string? AssetMatchRule { get; init; }
+    public AssetMatchMode AssetMatchMode { get; init; } = AssetMatchMode.Heuristic;
+    public IReadOnlyList<ShimDefinition> Shims { get; init; } = [];
+    public IReadOnlyList<string> PersistPaths { get; init; } = [];
+}
 
 public sealed record InstalledPackageRecord
 {

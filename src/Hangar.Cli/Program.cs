@@ -50,18 +50,21 @@ rootCommand.Add(langOption);
         var providerFilter = ParseOptionalProvider(parseResult.GetValue(providerOpt));
         int limit = parseResult.GetValue(limitOpt);
 
-        var results = await orchestrator.SearchAllAsync(query, providerFilter, limit, ct);
+        var rawResults = await orchestrator.SearchAllAsync(query, providerFilter, limit, ct);
+        var trackedInstalled = await sp.GetRequiredService<HangarRepository>().GetInstalledPackagesAsync(providerFilter, ct);
+        var results = PackageOrchestrator.EnrichSearchResultsWithInstalledState(rawResults, trackedInstalled);
         if (results.Count == 0)
         {
             Console.WriteLine(HangarLocalizer.Get("Cli.SearchNoMatches"));
             return 0;
         }
 
-        Console.WriteLine($"{"PROVIDER",-10} {"SOURCE",-12} {"PACKAGE ID",-38} {"VERSION",-16} NAME");
-        Console.WriteLine(new string('-', 96));
+        Console.WriteLine($"{"PROVIDER",-10} {"SOURCE",-12} {"PACKAGE ID",-38} {"VERSION",-16} {"STATE",-18} NAME");
+        Console.WriteLine(new string('-', 114));
         foreach (var r in results)
         {
-            Console.WriteLine($"{r.Provider,-10} {Trunc(r.Source, 12),-12} {Trunc(r.PackageId, 38),-38} {Trunc(r.LatestVersion ?? "-", 16),-16} {r.DisplayName}");
+            string state = r.IsInstalled ? r.InstalledBadgeText : "-";
+            Console.WriteLine($"{r.Provider,-10} {Trunc(r.Source, 12),-12} {Trunc(r.PackageId, 38),-38} {Trunc(r.LatestVersion ?? "-", 16),-16} {Trunc(state, 18),-18} {r.DisplayName}");
         }
 
         return 0;
@@ -563,6 +566,7 @@ rootCommand.Add(langOption);
         using var native7z = SevenZipNativeBindings.TryLoad();
 
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorRoot", paths.RootDirectory));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorAppsDir", paths.AppsDirectory));
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorLanguage", HangarLocalizer.CurrentLanguagePreference, HangarLocalizer.EffectiveCulture.Name));
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorPrivilege", HangarLocalizer.Get(PrivilegeService.IsCurrentProcessElevated() ? "Cli.DoctorPrivilegeAdmin" : "Cli.DoctorPrivilegeUser")));
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorDb", paths.DatabasePath, HangarLocalizer.Get(File.Exists(paths.DatabasePath) ? "Cli.DoctorDbOk" : "Cli.DoctorDbMissing")));
@@ -699,6 +703,122 @@ rootCommand.Add(langOption);
     rootCommand.Add(cmd);
 }
 
+// 19. scan (discover existing portable apps inside a local directory such as E:\Tools)
+{
+    var dirArg = new Argument<string?>("directory")
+    {
+        Description = "Directory to scan for existing portable app folders (defaults to configured portable apps directory).",
+        Arity = ArgumentArity.ZeroOrOne
+    };
+
+    var cmd = new Command("scan", "Scan a local directory (e.g., E:\\Tools) for existing portable applications to adopt.")
+    {
+        dirArg
+    };
+    cmd.SetAction(async (parseResult, ct) =>
+    {
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
+        var paths = sp.GetRequiredService<HangarPaths>();
+        var repo = sp.GetRequiredService<HangarRepository>();
+        var adoption = sp.GetRequiredService<PortableAdoptionService>();
+
+        string targetDir = parseResult.GetValue(dirArg) ?? paths.AppsDirectory;
+        var existing = await repo.GetInstalledPackagesAsync(PackageProviderKind.Portable, ct);
+        var scanned = adoption.ScanDirectory(targetDir, existing);
+
+        if (scanned.Count == 0)
+        {
+            Console.WriteLine(HangarLocalizer.Format("Cli.ScanNoneFound", targetDir));
+            return 0;
+        }
+
+        Console.WriteLine($"{"STATUS",-12} {"APP ID",-24} {"VERSION",-14} {"EXECUTABLE",-26} FOLDER");
+        Console.WriteLine(new string('-', 104));
+        foreach (var item in scanned)
+        {
+            Console.WriteLine($"{item.StatusBadge,-12} {Trunc(item.SuggestedAppId, 24),-24} {Trunc(item.DetectedVersion ?? "-", 14),-14} {Trunc(item.MainExecutableRelativePath ?? "-", 26),-26} {item.FolderPath}");
+        }
+
+        return 0;
+    });
+    rootCommand.Add(cmd);
+}
+
+// 20. adopt (register an existing local portable folder into Hangar and link it to GitHub/GitLab for updates)
+{
+    var folderArg = new Argument<string>("folder") { Description = "Path to an existing portable app folder (e.g. E:\\Tools\\pdf-x)." };
+    var repoOpt = new Option<string?>("--repo") { Description = "GitHub owner/repo, GitHub URL, or GitLab URL for future updates." };
+    var idOpt = new Option<string?>("--id") { Description = "Optional portable app ID (defaults to folder name)." };
+    var verOpt = new Option<string?>("--version", "-v") { Description = "Optional current version override (auto-detected from .exe PE version by default)." };
+    var shimOpt = new Option<string[]>("--shim") { Description = "Optional shim(s) as name=relativePath.exe or name=relativePath.exe:gui.", AllowMultipleArgumentsPerToken = true };
+
+    var cmd = new Command("adopt", "Adopt an existing local portable folder into Hangar for unified tracking and in-place updates.")
+    {
+        folderArg, repoOpt, idOpt, verOpt, shimOpt
+    };
+    cmd.SetAction(async (parseResult, ct) =>
+    {
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
+        var adoption = sp.GetRequiredService<PortableAdoptionService>();
+        var res = await adoption.AdoptExistingDirectoryAsync(new PortableAdoptRequest
+        {
+            FolderPath = parseResult.GetValue(folderArg)!,
+            RepoUrl = parseResult.GetValue(repoOpt),
+            AppId = parseResult.GetValue(idOpt),
+            Version = parseResult.GetValue(verOpt),
+            Shims = ParseShimSpecs(parseResult.GetValue(shimOpt) ?? [])
+        }, ct);
+
+        Console.WriteLine(res.Message);
+        return res.Succeeded ? 0 : 1;
+    });
+    rootCommand.Add(cmd);
+}
+
+// 21. portable-dir (view, set, or reset the custom default portable apps directory)
+{
+    var dirArg = new Argument<string?>("directory")
+    {
+        Description = "New default directory for portable apps (e.g. E:\\Tools). Omit to view current.",
+        Arity = ArgumentArity.ZeroOrOne
+    };
+    var resetOpt = new Option<bool>("--reset") { Description = "Reset portable apps directory back to default (%LocalAppData%\\Hangar\\apps)." };
+
+    var cmd = new Command("portable-dir", "View, set, or reset the default directory for portable applications.")
+    {
+        dirArg, resetOpt
+    };
+    cmd.SetAction(async (parseResult, ct) =>
+    {
+        await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
+        var paths = sp.GetRequiredService<HangarPaths>();
+        var repo = sp.GetRequiredService<HangarRepository>();
+
+        if (parseResult.GetValue(resetOpt))
+        {
+            await repo.SetProviderSettingAsync(HangarPaths.SettingsProviderKey, HangarPaths.SettingsAppsDirectoryKey, string.Empty, ct);
+            paths.SetCustomAppsDirectory(null);
+            Console.WriteLine(HangarLocalizer.Format("Cli.PortableDirReset", paths.AppsDirectory));
+            return 0;
+        }
+
+        string? requested = parseResult.GetValue(dirArg);
+        if (string.IsNullOrWhiteSpace(requested))
+        {
+            Console.WriteLine(HangarLocalizer.Format("Cli.PortableDirCurrent", paths.AppsDirectory));
+            return 0;
+        }
+
+        string full = Path.GetFullPath(requested.Trim());
+        Directory.CreateDirectory(full);
+        await repo.SetProviderSettingAsync(HangarPaths.SettingsProviderKey, HangarPaths.SettingsAppsDirectoryKey, full, ct);
+        paths.SetCustomAppsDirectory(full);
+        Console.WriteLine(HangarLocalizer.Format("Cli.PortableDirSaved", paths.AppsDirectory));
+        return 0;
+    });
+    rootCommand.Add(cmd);
+}
+
 return await rootCommand.Parse(args).InvokeAsync();
 
 static async Task<ServiceProvider> InitAsync(string? rootDir, string? langOverride, CancellationToken ct)
@@ -706,6 +826,14 @@ static async Task<ServiceProvider> InitAsync(string? rootDir, string? langOverri
     var sp = HangarComposition.BuildServiceProvider(rootDir);
     await sp.GetRequiredService<HangarDatabase>().InitializeAsync(ct);
     var repo = sp.GetRequiredService<HangarRepository>();
+    var paths = sp.GetRequiredService<HangarPaths>();
+
+    string? persistedAppsDir = await repo.GetProviderSettingAsync(
+        HangarPaths.SettingsProviderKey,
+        HangarPaths.SettingsAppsDirectoryKey,
+        ct);
+    paths.SetCustomAppsDirectory(persistedAppsDir);
+
     string? persistedLang = await repo.GetProviderSettingAsync(
         HangarLocalizer.SettingsProviderKey,
         HangarLocalizer.SettingsLanguageKey,

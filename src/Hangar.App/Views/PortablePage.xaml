@@ -3,7 +3,8 @@
     x:Class="Hangar.App.Views.PortablePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:discovery="using:Hangar.Core.Discovery">
+    xmlns:discovery="using:Hangar.Core.Discovery"
+    xmlns:domain="using:Hangar.Core.Domain">
 
     <ScrollViewer>
         <StackPanel Spacing="16">
@@ -128,6 +129,97 @@
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
+                </StackPanel>
+            </Border>
+
+            <!-- Adopt Existing Local Portable Apps (e.g. E:\Tools) -->
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{x:Bind Loc.PortableAdoptCardTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="{x:Bind Loc.PortableAdoptCardSubtitle, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox
+                            Grid.Column="0"
+                            Header="{x:Bind Loc.PortableAdoptScanDirHeader, Mode=OneWay}"
+                            PlaceholderText="{x:Bind Loc.PortableAdoptScanDirPlaceholder, Mode=OneWay}"
+                            Text="{x:Bind ViewModel.ScanDirectoryPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Bottom"
+                            Content="{x:Bind Loc.PortableAdoptScanButton, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.ScanLocalFoldersCommand}" />
+                    </Grid>
+
+                    <ListView
+                        ItemsSource="{x:Bind ViewModel.ScannedFolders}"
+                        SelectedItem="{x:Bind ViewModel.SelectedScannedFolder, Mode=TwoWay}"
+                        SelectionMode="Single"
+                        MaxHeight="220">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="domain:ScannedPortableFolder">
+                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,8" Margin="0,2">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{x:Bind FolderName}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                            <TextBlock Text="{x:Bind SummaryLine}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorTertiaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind StatusBadge}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox
+                            Grid.Column="0"
+                            Header="{x:Bind Loc.PortableAdoptFolderHeader, Mode=OneWay}"
+                            PlaceholderText="{x:Bind Loc.PortableAdoptFolderPlaceholder, Mode=OneWay}"
+                            Text="{x:Bind ViewModel.AdoptFolderPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBox
+                            Grid.Column="1"
+                            Header="{x:Bind Loc.PortableAdoptRepoHeader, Mode=OneWay}"
+                            PlaceholderText="{x:Bind Loc.PortableAdoptRepoPlaceholder, Mode=OneWay}"
+                            Text="{x:Bind ViewModel.AdoptRepoUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBox
+                            Grid.Column="2"
+                            Header="{x:Bind Loc.PortableAdoptVersionHeader, Mode=OneWay}"
+                            PlaceholderText="{x:Bind Loc.PortableAdoptVersionPlaceholder, Mode=OneWay}"
+                            Text="{x:Bind ViewModel.AdoptVersion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <Button
+                            Grid.Column="3"
+                            VerticalAlignment="Bottom"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Content="{x:Bind Loc.PortableAdoptButton, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.AdoptLocalFolderCommand}" />
+                    </Grid>
+
+                    <TextBlock Text="{x:Bind ViewModel.AdoptStatusText, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
         </StackPanel>

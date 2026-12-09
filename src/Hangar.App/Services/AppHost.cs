@@ -48,6 +48,7 @@ public static class AppHost
             sp.GetRequiredService<HangarPaths>(),
             sp.GetRequiredService<HangarRepository>()));
         services.AddSingleton<PortableRuntimeService>();
+        services.AddSingleton<PortableAdoptionService>();
 
         services.AddSingleton<CredentialVaultService>();
         services.AddSingleton(sp => new ChecksumVerifier(

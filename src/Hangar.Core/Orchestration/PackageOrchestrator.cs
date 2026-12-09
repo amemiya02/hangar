@@ -63,6 +63,100 @@ public sealed class PackageOrchestrator
         return batches.SelectMany(b => b).ToList();
     }
 
+    /// <summary>
+    /// Enriches search results with installed/update badges by matching against tracked and live installed packages
+    /// (including adopted portable directories matched by RepoUrl or sanitized app ID).
+    /// </summary>
+    public static IReadOnlyList<PackageSearchResult> EnrichSearchResultsWithInstalledState(
+        IReadOnlyList<PackageSearchResult> searchResults,
+        IReadOnlyCollection<InstalledPackageRecord> installedPackages)
+    {
+        if (searchResults.Count == 0 || installedPackages.Count == 0)
+        {
+            return searchResults;
+        }
+
+        var exactMap = new Dictionary<(PackageProviderKind Provider, string Id), InstalledPackageRecord>();
+        var portableByRepo = new Dictionary<string, InstalledPackageRecord>(StringComparer.OrdinalIgnoreCase);
+        var portableById = new Dictionary<string, InstalledPackageRecord>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var pkg in installedPackages)
+        {
+            exactMap[(pkg.Provider, pkg.PackageId.ToLowerInvariant())] = pkg;
+            if (pkg.Provider == PackageProviderKind.Portable)
+            {
+                portableById[pkg.PackageId] = pkg;
+                if (!string.IsNullOrWhiteSpace(pkg.RepoUrl))
+                {
+                    string? normRepo = Runtime.PortableAdoptionService.NormalizeRepositoryUrl(pkg.RepoUrl, out _);
+                    if (!string.IsNullOrWhiteSpace(normRepo))
+                    {
+                        portableByRepo[normRepo] = pkg;
+                    }
+
+                    portableByRepo[pkg.RepoUrl.Trim().TrimEnd('/')] = pkg;
+                }
+            }
+        }
+
+        var enriched = new List<PackageSearchResult>(searchResults.Count);
+        foreach (var item in searchResults)
+        {
+            InstalledPackageRecord? matched = null;
+            exactMap.TryGetValue((item.Provider, item.PackageId.ToLowerInvariant()), out matched);
+
+            if (matched is null && item.Provider == PackageProviderKind.Portable)
+            {
+                string? normSearchRepo = Runtime.PortableAdoptionService.NormalizeRepositoryUrl(item.PackageId, out _);
+                if (!string.IsNullOrWhiteSpace(normSearchRepo))
+                {
+                    portableByRepo.TryGetValue(normSearchRepo, out matched);
+                }
+
+                if (matched is null)
+                {
+                    portableByRepo.TryGetValue(item.PackageId.Trim().TrimEnd('/'), out matched);
+                }
+
+                if (matched is null)
+                {
+                    int slash = item.PackageId.LastIndexOf('/');
+                    string leaf = slash >= 0 ? item.PackageId[(slash + 1)..] : item.PackageId;
+                    if (!string.IsNullOrWhiteSpace(leaf))
+                    {
+                        string sanitizedLeaf = PackageKey.SanitizePortableAppId(leaf);
+                        if (portableById.TryGetValue(sanitizedLeaf, out var byLeaf) &&
+                            (string.IsNullOrWhiteSpace(byLeaf.RepoUrl) ||
+                             string.Equals(byLeaf.RepoUrl, normSearchRepo, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            matched = byLeaf;
+                        }
+                    }
+                }
+            }
+
+            if (matched is null)
+            {
+                enriched.Add(item);
+                continue;
+            }
+
+            bool hasUpdate = !string.IsNullOrWhiteSpace(item.LatestVersion) &&
+                             !string.Equals(item.LatestVersion, "direct", StringComparison.OrdinalIgnoreCase) &&
+                             !string.Equals(matched.CurrentVersion, "unknown", StringComparison.OrdinalIgnoreCase) &&
+                             !MachineStateDiffEngine.VersionsEqual(matched.CurrentVersion, item.LatestVersion);
+
+            enriched.Add(item with
+            {
+                IsInstalled = true,
+                InstalledVersion = matched.CurrentVersion,
+                HasUpdateAvailable = hasUpdate
+            });
+        }
+
+        return enriched;
+    }
+
     public async Task<IReadOnlyList<InstalledPackageRecord>> GetAllInstalledAsync(
         PackageProviderKind? providerFilter = null,
         CancellationToken cancellationToken = default)

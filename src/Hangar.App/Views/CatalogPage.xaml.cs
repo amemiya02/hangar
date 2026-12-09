@@ -4,6 +4,8 @@ using Hangar.Core.Domain;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace Hangar.App.Views;
 
@@ -16,6 +18,15 @@ public sealed partial class CatalogPage : Page
     {
         ViewModel = App.Services.GetRequiredService<CatalogViewModel>();
         InitializeComponent();
+    }
+
+    private void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter && ViewModel.SearchCommand.CanExecute(null))
+        {
+            ViewModel.SearchCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private void InstallButton_Click(object sender, RoutedEventArgs e)

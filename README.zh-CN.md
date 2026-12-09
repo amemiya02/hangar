@@ -202,6 +202,9 @@ hangar apply hangar.toml --confirm-motw
 | `hangar diff <hangar.toml>` | 计算 `期望 − 实际` 变更计划而不执行修改 |
 | `hangar apply <hangar.toml>` | 带并发上限、重试与可选 DSC 委派的幂等状态重建 |
 | `hangar inspect-release <repo> [--match ...]` | 查看 Release 启发式资产评分并测试正则 / Glob 规则 |
+| `hangar scan [目录]` | 扫描本机已有绿色软件目录（例如 `E:\Tools`）并自动识别 `.exe` 与版本号 |
+| `hangar adopt <目录> [--repo <owner/repo>]` | 非破坏式纳管已有便携软件并绑定 GitHub/GitLab 仓库，支持安全原子原地升级 |
+| `hangar portable-dir [目录\|--reset]` | 查看、设置或重置便携应用默认安装目录 |
 | `hangar verify <file> [--sha256 ...] [--defender]` | 独立执行 SHA-256、`WinVerifyTrust`、MOTW 与 Defender 审查 |
 | `hangar token set\|status\|delete <provider>` | 在 Windows 凭据管理器中管理 GitHub/GitLab 访问令牌 |
 | `hangar path ensure\|remove` | Token 级安全维护用户环境变量 PATH |

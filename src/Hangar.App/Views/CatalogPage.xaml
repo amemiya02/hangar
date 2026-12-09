@@ -29,7 +29,8 @@
                 <TextBox
                     Grid.Column="0"
                     PlaceholderText="{x:Bind Loc.CatalogSearchPlaceholder, Mode=OneWay}"
-                    Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    KeyDown="SearchBox_KeyDown" />
 
                 <ComboBox
                     Grid.Column="1"
@@ -69,6 +70,13 @@
                                     </Border>
                                     <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,1">
                                         <TextBlock Text="{x:Bind Source}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    </Border>
+                                    <Border
+                                        Visibility="{x:Bind IsInstalled}"
+                                        Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
+                                        CornerRadius="4"
+                                        Padding="6,1">
+                                        <TextBlock Text="{x:Bind InstalledBadgeText}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
                                     </Border>
                                 </StackPanel>
                                 <TextBlock Text="{x:Bind PackageId}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

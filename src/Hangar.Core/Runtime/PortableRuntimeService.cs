@@ -29,6 +29,7 @@ public sealed record PortableInstallPayload
     public bool ForceCloseLockingProcesses { get; init; }
     public bool DeferSwapIfLocked { get; init; } = true;
     public string? ShortcutDirectoryOverride { get; init; }
+    public string? ExternalInPlaceDirectory { get; init; }
 }
 
 /// <summary>
@@ -48,6 +49,21 @@ public sealed class PortableRuntimeService(
     ShellLinkService shellLinkService,
     RestartManagerService restartManager)
 {
+    /// <summary>
+    /// Returns true if an installed portable package points to an external adopted flat directory
+    /// (e.g., E:\Tools\pdf-x) rather than Hangar's managed multi-version + `current` junction layout.
+    /// </summary>
+    public static bool IsExternalInPlaceInstall(InstalledPackageRecord? pkg)
+    {
+        if (pkg is null || pkg.Provider != PackageProviderKind.Portable || string.IsNullOrWhiteSpace(pkg.InstallDir))
+        {
+            return false;
+        }
+
+        string currentJunction = Path.Combine(pkg.InstallDir, "current");
+        return Directory.Exists(pkg.InstallDir) && !Directory.Exists(currentJunction) && !ReparsePointManager.IsReparsePoint(currentJunction);
+    }
+
     public async Task<PackageOperationResult> InstallOrUpgradeFromArchiveAsync(
         PortableInstallPayload payload,
         IProgress<OperationProgress>? progress = null,
@@ -58,11 +74,21 @@ public sealed class PortableRuntimeService(
 
         string sanitizedAppId = PackageKey.SanitizePortableAppId(payload.AppId);
         string canonicalId = PackageKey.Create(PackageProviderKind.Portable, sanitizedAppId, payload.Source);
+        var existingPkg = await repository.GetInstalledPackageAsync(canonicalId, cancellationToken);
+
+        string? externalDir = !string.IsNullOrWhiteSpace(payload.ExternalInPlaceDirectory)
+            ? Path.GetFullPath(payload.ExternalInPlaceDirectory.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            : (IsExternalInPlaceInstall(existingPkg) ? Path.GetFullPath(existingPkg!.InstallDir!) : null);
+
+        if (!string.IsNullOrWhiteSpace(externalDir))
+        {
+            return await UpgradeExternalInPlaceAsync(payload, sanitizedAppId, canonicalId, existingPkg, externalDir, progress, cancellationToken);
+        }
+
         string versionDir = paths.GetAppVersionDir(sanitizedAppId, payload.Version);
         string currentJunction = paths.GetAppCurrentJunction(sanitizedAppId);
         string persistRoot = paths.GetAppPersistDir(sanitizedAppId);
 
-        var existingPkg = await repository.GetInstalledPackageAsync(canonicalId, cancellationToken);
         string? previousVersion = existingPkg?.CurrentVersion;
         bool isUpgrade = existingPkg is not null;
 
@@ -403,20 +429,27 @@ public sealed class PortableRuntimeService(
             shellLinkService.RemoveShortcut(sc.ShortcutPath);
         }
 
-        string appRoot = paths.GetAppRoot(sanitizedAppId);
-        if (Directory.Exists(appRoot))
-        {
-            // SafeDeleteDirectory checks FILE_ATTRIBUTE_REPARSE_POINT on every node (including `current` and persist junctions)
-            // so persist\<app-id>\ user data is NEVER touched!
-            ReparsePointManager.SafeDeleteDirectory(appRoot);
-        }
+        bool isExternalAdopted = IsExternalInPlaceInstall(pkg);
 
-        if (purgePersistData)
+        if (!isExternalAdopted)
         {
-            string persistDir = paths.GetAppPersistDir(sanitizedAppId);
-            if (Directory.Exists(persistDir))
+            string appRoot = !string.IsNullOrWhiteSpace(pkg?.InstallDir) && Directory.Exists(pkg.InstallDir)
+                ? pkg.InstallDir
+                : paths.GetAppRoot(sanitizedAppId);
+            if (Directory.Exists(appRoot))
             {
-                ReparsePointManager.SafeDeleteDirectory(persistDir);
+                // SafeDeleteDirectory checks FILE_ATTRIBUTE_REPARSE_POINT on every node (including `current` and persist junctions)
+                // so persist\<app-id>\ user data is NEVER touched!
+                ReparsePointManager.SafeDeleteDirectory(appRoot);
+            }
+
+            if (purgePersistData)
+            {
+                string persistDir = paths.GetAppPersistDir(sanitizedAppId);
+                if (Directory.Exists(persistDir))
+                {
+                    ReparsePointManager.SafeDeleteDirectory(persistDir);
+                }
             }
         }
 
@@ -426,13 +459,17 @@ public sealed class PortableRuntimeService(
         }
 
         await auditLogger.RecordAsync(
-            "uninstall",
+            isExternalAdopted ? "untrack" : "uninstall",
             AuditOutcome.Success,
             PackageProviderKind.Portable,
             sanitizedAppId,
             oldVersion,
             null,
-            new Dictionary<string, string> { ["purge_persist"] = purgePersistData.ToString() },
+            new Dictionary<string, string>
+            {
+                ["purge_persist"] = purgePersistData.ToString(),
+                ["external_preserved"] = isExternalAdopted.ToString()
+            },
             cancellationToken: cancellationToken);
 
         return new PackageOperationResult(
@@ -440,9 +477,267 @@ public sealed class PortableRuntimeService(
             PackageId: sanitizedAppId,
             Provider: PackageProviderKind.Portable,
             Version: oldVersion,
-            Message: purgePersistData
-                ? $"Uninstalled {sanitizedAppId} and purged persisted user data."
-                : $"Uninstalled {sanitizedAppId} (persisted user data preserved in persist\\{sanitizedAppId}).");
+            Message: isExternalAdopted
+                ? $"Untracked adopted portable app '{sanitizedAppId}' (external directory preserved at {pkg?.InstallDir})."
+                : purgePersistData
+                    ? $"Uninstalled {sanitizedAppId} and purged persisted user data."
+                    : $"Uninstalled {sanitizedAppId} (persisted user data preserved in persist\\{sanitizedAppId}).");
+    }
+
+    /// <summary>
+    /// Safely upgrades an adopted external directory (e.g., E:\Tools\pdf-x) in place using a same-volume
+    /// sibling staging directory, Restart Manager lock detection, and atomic directory swap with rollback on error.
+    /// </summary>
+    private async Task<PackageOperationResult> UpgradeExternalInPlaceAsync(
+        PortableInstallPayload payload,
+        string sanitizedAppId,
+        string canonicalId,
+        InstalledPackageRecord? existingPkg,
+        string externalDir,
+        IProgress<OperationProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        string? previousVersion = existingPkg?.CurrentVersion;
+        string stagingDir = externalDir + ".__hangar_new";
+        string backupDir = externalDir + ".__hangar_prev";
+
+        if (Directory.Exists(stagingDir))
+        {
+            ReparsePointManager.SafeDeleteDirectory(stagingDir);
+        }
+
+        if (Directory.Exists(backupDir))
+        {
+            ReparsePointManager.SafeDeleteDirectory(backupDir);
+        }
+
+        ExtractionResult extractResult;
+        try
+        {
+            bool? effectiveStripOverride = payload.StripRootOverride ?? existingPkg?.StripRoot;
+            extractResult = await extractor.ExtractAsync(
+                payload.ArchiveFilePath,
+                stagingDir,
+                effectiveStripOverride,
+                progress,
+                cancellationToken);
+        }
+        catch
+        {
+            if (Directory.Exists(stagingDir))
+            {
+                ReparsePointManager.SafeDeleteDirectory(stagingDir);
+            }
+
+            throw;
+        }
+
+        // Check Windows Restart Manager locks before swapping the adopted external directory.
+        if (Directory.Exists(externalDir))
+        {
+            var locks = restartManager.FindLockingProcessesInDirectory(externalDir);
+            if (locks.Count > 0)
+            {
+                var lockNames = locks.Select(p => $"{p.ApplicationName} (PID {p.ProcessId})").ToList();
+                progress?.Report(new OperationProgress("locks", $"Detected locking processes: {string.Join(", ", lockNames)}"));
+
+                if (payload.ForceCloseLockingProcesses)
+                {
+                    bool closed = await restartManager.TryGracefullyCloseAsync(locks, TimeSpan.FromSeconds(5), forceKillFallback: true, cancellationToken);
+                    if (!closed)
+                    {
+                        ReparsePointManager.SafeDeleteDirectory(stagingDir);
+                        return new PackageOperationResult(
+                            Succeeded: false,
+                            PackageId: sanitizedAppId,
+                            Provider: PackageProviderKind.Portable,
+                            Version: payload.Version,
+                            Message: $"Target directory is still locked by: {string.Join(", ", lockNames)}",
+                            DeferredSwap: payload.DeferSwapIfLocked,
+                            LockingProcesses: lockNames);
+                    }
+                }
+                else
+                {
+                    ReparsePointManager.SafeDeleteDirectory(stagingDir);
+                    return new PackageOperationResult(
+                        Succeeded: false,
+                        PackageId: sanitizedAppId,
+                        Provider: PackageProviderKind.Portable,
+                        Version: payload.Version,
+                        Message: $"Files in {externalDir} are locked by running processes: {string.Join(", ", lockNames)}",
+                        DeferredSwap: payload.DeferSwapIfLocked,
+                        LockingProcesses: lockNames);
+                }
+            }
+        }
+
+        // Preserve any declared persist paths from the existing external folder into the newly extracted staging tree.
+        if (Directory.Exists(externalDir))
+        {
+            foreach (string rawRel in payload.PersistPaths)
+            {
+                if (string.IsNullOrWhiteSpace(rawRel))
+                {
+                    continue;
+                }
+
+                string cleaned = rawRel.Trim().Replace('/', '\\').TrimStart('\\');
+                string oldPath = Path.Combine(externalDir, cleaned);
+                string newPath = Path.Combine(stagingDir, cleaned);
+                CopyPersistEntrySafely(oldPath, newPath);
+            }
+        }
+
+        // Atomic same-volume sibling swap with rollback if moving new directory into place fails.
+        progress?.Report(new OperationProgress("swap", $"Atomically updating {externalDir} -> {payload.Version}"));
+        bool movedOld = false;
+        try
+        {
+            if (Directory.Exists(externalDir))
+            {
+                Directory.Move(externalDir, backupDir);
+                movedOld = true;
+            }
+
+            Directory.Move(stagingDir, externalDir);
+        }
+        catch
+        {
+            if (movedOld && !Directory.Exists(externalDir) && Directory.Exists(backupDir))
+            {
+                try
+                {
+                    Directory.Move(backupDir, externalDir);
+                }
+                catch
+                {
+                    // Best effort rollback
+                }
+            }
+
+            if (Directory.Exists(stagingDir))
+            {
+                ReparsePointManager.SafeDeleteDirectory(stagingDir);
+            }
+
+            throw;
+        }
+
+        if (Directory.Exists(backupDir))
+        {
+            ReparsePointManager.SafeDeleteDirectory(backupDir);
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var pkgRecord = new InstalledPackageRecord
+        {
+            Id = canonicalId,
+            Provider = PackageProviderKind.Portable,
+            PackageId = sanitizedAppId,
+            DisplayName = string.IsNullOrWhiteSpace(payload.DisplayName) ? sanitizedAppId : payload.DisplayName,
+            Source = payload.Source,
+            CurrentVersion = payload.Version,
+            PinnedVersion = payload.PinnedVersion ?? existingPkg?.PinnedVersion,
+            Architecture = payload.Architecture,
+            InstallScope = PackageInstallScope.User,
+            InstallDir = externalDir,
+            RepoUrl = payload.RepoUrl ?? existingPkg?.RepoUrl,
+            AssetMatchRule = payload.AssetMatchRule ?? existingPkg?.AssetMatchRule,
+            AssetMatchMode = payload.AssetMatchRule is not null ? payload.AssetMatchMode : (existingPkg?.AssetMatchMode ?? payload.AssetMatchMode),
+            StripRoot = extractResult.StrippedRoot,
+            Status = PackageInstallStatus.Installed,
+            InstalledAtUtc = existingPkg?.InstalledAtUtc ?? now,
+            UpdatedAtUtc = now
+        };
+
+        await repository.UpsertInstalledPackageAsync(pkgRecord, cancellationToken);
+        await repository.RecordVersionAsync(
+            new PackageVersionRecord
+            {
+                InstalledPackageId = canonicalId,
+                Version = payload.Version,
+                InstallPath = externalDir,
+                AssetName = payload.AssetName ?? Path.GetFileName(payload.ArchiveFilePath),
+                DownloadUrl = payload.DownloadUrl,
+                Sha256 = payload.Sha256,
+                AuthenticodeStatus = payload.AuthenticodeStatus,
+                AuthenticodePublisher = payload.AuthenticodePublisher,
+                DefenderScanStatus = payload.DefenderScanStatus,
+                MotwCleared = payload.MotwCleared,
+                IsActive = true,
+                Retained = true,
+                InstalledAtUtc = now
+            },
+            markAsActive: true,
+            cancellationToken: cancellationToken);
+
+        foreach (var shimDef in payload.Shims)
+        {
+            await shimManager.CreateOrUpdateShimAsync(
+                canonicalId,
+                sanitizedAppId,
+                shimDef,
+                targetBaseDirectoryOverride: externalDir,
+                cancellationToken: cancellationToken);
+        }
+
+        await auditLogger.RecordAsync(
+            "upgrade",
+            AuditOutcome.Success,
+            PackageProviderKind.Portable,
+            sanitizedAppId,
+            previousVersion,
+            payload.Version,
+            new Dictionary<string, string>
+            {
+                ["mode"] = "in_place_external",
+                ["install_dir"] = externalDir,
+                ["engine"] = extractResult.EngineUsed
+            },
+            cancellationToken: cancellationToken);
+
+        return new PackageOperationResult(
+            Succeeded: true,
+            PackageId: sanitizedAppId,
+            Provider: PackageProviderKind.Portable,
+            Version: payload.Version,
+            Message: $"Updated {sanitizedAppId} in place at {externalDir} ({previousVersion ?? "?"} -> {payload.Version}).");
+    }
+
+    private static void CopyPersistEntrySafely(string sourcePath, string destinationPath)
+    {
+        if (ReparsePointManager.IsReparsePoint(sourcePath))
+        {
+            return;
+        }
+
+        if (File.Exists(sourcePath))
+        {
+            string? parent = Path.GetDirectoryName(destinationPath);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+
+            File.Copy(sourcePath, destinationPath, overwrite: true);
+        }
+        else if (Directory.Exists(sourcePath))
+        {
+            Directory.CreateDirectory(destinationPath);
+            foreach (string file in Directory.EnumerateFiles(sourcePath))
+            {
+                File.Copy(file, Path.Combine(destinationPath, Path.GetFileName(file)), overwrite: true);
+            }
+
+            foreach (string dir in Directory.EnumerateDirectories(sourcePath))
+            {
+                if (!ReparsePointManager.IsReparsePoint(dir))
+                {
+                    CopyPersistEntrySafely(dir, Path.Combine(destinationPath, Path.GetFileName(dir)));
+                }
+            }
+        }
     }
 
     private static List<PersistMappingRecord> WirePersistMappings(

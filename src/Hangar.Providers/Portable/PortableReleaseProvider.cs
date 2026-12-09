@@ -253,17 +253,20 @@ public sealed class PortableReleaseProvider(
         // Post-extraction Authenticode WinVerifyTrust inspection & confirmed MOTW clearing.
         if (deployResult.Succeeded && supplyChainVerifier is not null)
         {
-            string versionDir = paths.GetAppVersionDir(appId, release.Version);
-            var binInfo = supplyChainVerifier.InspectExtractedBinaries(versionDir);
-
-            bool cleared = supplyChainVerifier.ClearMotwIfConfirmed(versionDir, request.ConfirmedMotwRemoval);
             string canonicalId = PackageKey.Create(PackageProviderKind.Portable, appId, source);
+            var deployedPkg = await repository.GetInstalledPackageAsync(canonicalId, cancellationToken);
+            string inspectedDir = PortableRuntimeService.IsExternalInPlaceInstall(deployedPkg)
+                ? deployedPkg!.InstallDir!
+                : paths.GetAppVersionDir(appId, release.Version);
+
+            var binInfo = supplyChainVerifier.InspectExtractedBinaries(inspectedDir);
+            bool cleared = supplyChainVerifier.ClearMotwIfConfirmed(inspectedDir, request.ConfirmedMotwRemoval);
 
             await repository.RecordVersionAsync(new PackageVersionRecord
             {
                 InstalledPackageId = canonicalId,
                 Version = release.Version,
-                InstallPath = versionDir,
+                InstallPath = inspectedDir,
                 AssetName = best.Asset.Name,
                 DownloadUrl = best.Asset.DownloadUrl,
                 Sha256 = dl.Sha256Hex,

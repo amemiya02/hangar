@@ -74,6 +74,28 @@
                         <Button Content="{x:Bind Loc.SettingsEnsurePathButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.EnsureShimsInPathCommand}" />
                         <TextBlock Text="{x:Bind ViewModel.DefenderStatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox
+                            Grid.Column="0"
+                            Header="{x:Bind Loc.SettingsPortableDirHeader, Mode=OneWay}"
+                            PlaceholderText="{x:Bind Loc.SettingsPortableDirPlaceholder, Mode=OneWay}"
+                            Text="{x:Bind ViewModel.CustomPortableDirInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Bottom"
+                            Content="{x:Bind Loc.SettingsSavePortableDirButton, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SavePortableDirectoryCommand}" />
+                        <Button
+                            Grid.Column="2"
+                            VerticalAlignment="Bottom"
+                            Content="{x:Bind Loc.SettingsResetPortableDirButton, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.ResetPortableDirectoryCommand}" />
+                    </Grid>
                 </StackPanel>
             </Border>
 
