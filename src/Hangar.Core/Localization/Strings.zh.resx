@@ -83,7 +83,7 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <!-- Catalog Page -->
   <data name="Catalog.Title" xml:space="preserve"><value>统一软件目录</value></data>
   <data name="Catalog.Subtitle" xml:space="preserve"><value>同时检索 WinGet COM 接口、本地 Scoop Git 仓库以及 GitHub Releases。</value></data>
-  <data name="Catalog.SearchPlaceholder" xml:space="preserve"><value>搜索软件包（例如 ripgrep、Git.Git、neovim、fd）...</value></data>
+  <data name="Catalog.SearchPlaceholder" xml:space="preserve"><value>搜索软件包，或直接粘贴 GitHub/GitLab 仓库链接（例如 ripgrep、owner/repo、https://github.com/...）...</value></data>
   <data name="Catalog.StatusInitial" xml:space="preserve"><value>跨 WinGet (COM)、Scoop（原生 JSON）与 GitHub Releases 搜索软件包。</value></data>
   <data name="Catalog.StatusEmptyQuery" xml:space="preserve"><value>请输入软件包名称、ID 或 GitHub 仓库关键词进行搜索。</value></data>
   <data name="Catalog.StatusSearching" xml:space="preserve"><value>正在搜索“{0}”...</value></data>

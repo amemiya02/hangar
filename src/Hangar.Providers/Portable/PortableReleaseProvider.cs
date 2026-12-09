@@ -29,11 +29,55 @@ public sealed class PortableReleaseProvider(
     public Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(true);
 
-    public Task<IReadOnlyList<PackageSearchResult>> SearchAsync(
+    public async Task<IReadOnlyList<PackageSearchResult>> SearchAsync(
         string query,
         int limit = 25,
-        CancellationToken cancellationToken = default) =>
-        gitHubClient.SearchRepositoriesAsync(query, limit, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return [];
+        }
+
+        string trimmed = query.Trim();
+
+        if (IsGitLab(trimmed) &&
+            (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+             trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+        {
+            var release = await gitLabClient.GetLatestReleaseAsync(trimmed, cancellationToken);
+            string appId = DeriveAppId(trimmed, trimmed);
+            return
+            [
+                new PackageSearchResult(
+                    Provider: PackageProviderKind.Portable,
+                    PackageId: trimmed,
+                    DisplayName: appId,
+                    Source: "gitlab",
+                    LatestVersion: release.Version,
+                    Description: release.Name,
+                    HomepageUrl: release.HtmlUrl ?? trimmed)
+            ];
+        }
+
+        if (IsDirectArchiveUrl(trimmed))
+        {
+            string appId = DeriveAppId(trimmed, trimmed);
+            return
+            [
+                new PackageSearchResult(
+                    Provider: PackageProviderKind.Portable,
+                    PackageId: trimmed,
+                    DisplayName: appId,
+                    Source: "direct",
+                    LatestVersion: "direct",
+                    Description: trimmed,
+                    HomepageUrl: trimmed)
+            ];
+        }
+
+        return await gitHubClient.SearchRepositoriesAsync(trimmed, limit, cancellationToken);
+    }
 
     public Task<IReadOnlyList<InstalledPackageRecord>> GetInstalledAsync(
         CancellationToken cancellationToken = default) =>
@@ -378,6 +422,23 @@ public sealed class PortableReleaseProvider(
     private static bool IsGitLab(string repoOrUrl) =>
         repoOrUrl.Contains("gitlab", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsDirectArchiveUrl(string value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return false;
+        }
+
+        string path = uri.AbsolutePath.TrimEnd('/').ToLowerInvariant();
+        return path.EndsWith(".zip", StringComparison.Ordinal) ||
+               path.EndsWith(".7z", StringComparison.Ordinal) ||
+               path.EndsWith(".tar.gz", StringComparison.Ordinal) ||
+               path.EndsWith(".tgz", StringComparison.Ordinal) ||
+               path.EndsWith(".tar.xz", StringComparison.Ordinal) ||
+               path.EndsWith(".exe", StringComparison.Ordinal);
+    }
+
     private static string ResolveSource(string? explicitSource, string repoOrUrl)
     {
         if (!string.IsNullOrWhiteSpace(explicitSource))
@@ -409,12 +470,14 @@ public sealed class PortableReleaseProvider(
     {
         if (!packageId.Contains("://", StringComparison.Ordinal))
         {
-            int slash = packageId.LastIndexOf('/');
-            string leaf = slash >= 0 ? packageId[(slash + 1)..] : packageId;
+            string cleaned = packageId.TrimEnd('/');
+            int slash = cleaned.LastIndexOf('/');
+            string leaf = slash >= 0 ? cleaned[(slash + 1)..] : cleaned;
             return PackageKey.SanitizePortableAppId(leaf);
         }
 
-        string fallback = Path.GetFileNameWithoutExtension(new Uri(repoOrUrl, UriKind.Absolute).AbsolutePath);
+        string absPath = new Uri(repoOrUrl, UriKind.Absolute).AbsolutePath.TrimEnd('/');
+        string fallback = Path.GetFileNameWithoutExtension(absPath);
         return PackageKey.SanitizePortableAppId(string.IsNullOrWhiteSpace(fallback) ? "portable-app" : fallback);
     }
 

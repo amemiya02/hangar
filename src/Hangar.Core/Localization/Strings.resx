@@ -83,7 +83,7 @@ Close these processes now to complete the atomic junction swap, or defer the swa
   <!-- Catalog Page -->
   <data name="Catalog.Title" xml:space="preserve"><value>Unified Package Catalog</value></data>
   <data name="Catalog.Subtitle" xml:space="preserve"><value>Search across WinGet COM API, local Scoop Git buckets, and GitHub Releases simultaneously.</value></data>
-  <data name="Catalog.SearchPlaceholder" xml:space="preserve"><value>Search packages (e.g., ripgrep, Git.Git, neovim, fd)...</value></data>
+  <data name="Catalog.SearchPlaceholder" xml:space="preserve"><value>Search packages or paste a GitHub/GitLab repo URL (e.g., ripgrep, owner/repo, https://github.com/...)...</value></data>
   <data name="Catalog.StatusInitial" xml:space="preserve"><value>Search packages across WinGet (COM), Scoop (Native JSON), and GitHub Releases.</value></data>
   <data name="Catalog.StatusEmptyQuery" xml:space="preserve"><value>Enter a package name, ID, or GitHub repository keyword to search.</value></data>
   <data name="Catalog.StatusSearching" xml:space="preserve"><value>Searching '{0}'...</value></data>

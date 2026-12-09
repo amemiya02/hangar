@@ -105,6 +105,71 @@ public sealed class GitHubAndGitLabETagTests : IDisposable
     }
 
     [Fact]
+    public async Task GitHubSearchResolvesDirectRepositoryUrlAndOwnerRepoSlug()
+    {
+        Assert.True(GitHubReleaseClient.TryParseOwnerRepo("https://github.com/amemiya02/pdf-x/", out string o1, out string r1, out bool url1));
+        Assert.Equal(("amemiya02", "pdf-x", true), (o1, r1, url1));
+
+        Assert.True(GitHubReleaseClient.TryParseOwnerRepo("github.com/amemiya02/pdf-x/releases/tag/v0.1.2", out string o2, out string r2, out bool url2));
+        Assert.Equal(("amemiya02", "pdf-x", true), (o2, r2, url2));
+
+        Assert.True(GitHubReleaseClient.TryParseOwnerRepo("amemiya02/pdf-x", out string o3, out string r3, out bool url3));
+        Assert.Equal(("amemiya02", "pdf-x", false), (o3, r3, url3));
+
+        Assert.False(GitHubReleaseClient.TryParseOwnerRepo("https://github.com/amemiya02/pdf-x/releases/download/v0.1.2/pdf-x.zip", out _, out _, out _));
+        Assert.False(GitHubReleaseClient.TryParseOwnerRepo("pdf reader", out _, out _, out _));
+
+        var paths = new HangarPaths(_tempRoot);
+        await using var db = new HangarDatabase(paths.DatabasePath);
+        await db.InitializeAsync();
+        var repo = new HangarRepository(db);
+        var vault = new CredentialVaultService();
+
+        var handler = new RouteMockHandler(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["https://api.github.com/repos/amemiya02/pdf-x"] =
+                """
+                {
+                  "name": "pdf-x",
+                  "full_name": "amemiya02/pdf-x",
+                  "html_url": "https://github.com/amemiya02/pdf-x",
+                  "description": "A fast, quiet PDF reader for Windows.",
+                  "owner": { "login": "amemiya02" }
+                }
+                """,
+            ["https://api.github.com/repos/amemiya02/pdf-x/releases/latest"] =
+                """
+                {
+                  "tag_name": "v0.1.2",
+                  "name": "v0.1.2",
+                  "html_url": "https://github.com/amemiya02/pdf-x/releases/tag/v0.1.2",
+                  "draft": false,
+                  "prerelease": false,
+                  "assets": [
+                    {
+                      "name": "pdf-x-0.1.2-win-x64.zip",
+                      "browser_download_url": "https://github.com/amemiya02/pdf-x/releases/download/v0.1.2/pdf-x-0.1.2-win-x64.zip",
+                      "size": 123456
+                    }
+                  ]
+                }
+                """
+        });
+
+        using var http = HangarHttpClientFactory.CreateClient(customHandler: handler);
+        var client = new GitHubReleaseClient(http, repo, vault);
+
+        var results = await client.SearchRepositoriesAsync("https://github.com/amemiya02/pdf-x/");
+        var item = Assert.Single(results);
+        Assert.Equal("amemiya02/pdf-x", item.PackageId);
+        Assert.Equal("pdf-x", item.DisplayName);
+        Assert.Equal("0.1.2", item.LatestVersion);
+        Assert.Equal("github", item.Source);
+        Assert.Equal("amemiya02", item.Publisher);
+        Assert.DoesNotContain(handler.RequestedUrls, u => u.Contains("/search/repositories", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void CredentialVaultRoundTripsSecretThroughWindowsCredentialManager()
     {
         var vault = new CredentialVaultService();
@@ -147,7 +212,7 @@ public sealed class GitHubAndGitLabETagTests : IDisposable
         }
     }
 
-    public void Dispose()
+        public void Dispose()
     {
         try
         {
@@ -159,6 +224,27 @@ public sealed class GitHubAndGitLabETagTests : IDisposable
         catch
         {
             // Best effort
+        }
+    }
+
+    private sealed class RouteMockHandler(IReadOnlyDictionary<string, string> routes) : HttpMessageHandler
+    {
+        public List<string> RequestedUrls { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string url = request.RequestUri?.AbsoluteUri ?? string.Empty;
+            RequestedUrls.Add(url);
+
+            if (routes.TryGetValue(url, out string? body))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
     }
 }

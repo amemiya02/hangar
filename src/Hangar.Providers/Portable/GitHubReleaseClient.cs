@@ -17,29 +17,100 @@ public sealed class GitHubReleaseClient(
     HangarRepository repository,
     CredentialVaultService credentialVault)
 {
-    public static (string Owner, string Repo) ParseOwnerRepo(string repositoryOrUrl)
+    public static bool TryParseOwnerRepo(string? repositoryOrUrl, out string owner, out string repo, out bool isExplicitGitHubUrl)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryOrUrl);
+        owner = string.Empty;
+        repo = string.Empty;
+        isExplicitGitHubUrl = false;
+
+        if (string.IsNullOrWhiteSpace(repositoryOrUrl))
+        {
+            return false;
+        }
+
         string input = repositoryOrUrl.Trim().TrimEnd('/');
+
+        if (input.StartsWith("github.com/", StringComparison.OrdinalIgnoreCase) ||
+            input.StartsWith("www.github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            input = "https://" + input;
+        }
 
         if (input.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
             input.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
         {
-            var uri = new Uri(input, UriKind.Absolute);
-            string[] segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segments.Length >= 2)
+            if (!Uri.TryCreate(input, UriKind.Absolute, out var uri))
             {
-                return (segments[0], StripGitSuffix(segments[1]));
+                return false;
             }
+
+            if (!string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(uri.Host, "www.github.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            // Direct release asset download URLs should be handled as direct archives, not repo slugs.
+            if (uri.AbsolutePath.Contains("/releases/download/", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            string[] segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length >= 2 && IsValidGitHubSegment(segments[0]) && IsValidGitHubSegment(StripGitSuffix(segments[1])))
+            {
+                owner = segments[0];
+                repo = StripGitSuffix(segments[1]);
+                isExplicitGitHubUrl = true;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (input.Contains(' ', StringComparison.Ordinal) || input.Contains('\t', StringComparison.Ordinal))
+        {
+            return false;
         }
 
         string[] parts = input.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 2)
+        if (parts.Length == 2 && IsValidGitHubSegment(parts[0]) && IsValidGitHubSegment(StripGitSuffix(parts[1])))
         {
-            return (parts[0], StripGitSuffix(parts[1]));
+            owner = parts[0];
+            repo = StripGitSuffix(parts[1]);
+            return true;
+        }
+
+        return false;
+    }
+
+    public static (string Owner, string Repo) ParseOwnerRepo(string repositoryOrUrl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryOrUrl);
+        if (TryParseOwnerRepo(repositoryOrUrl, out string owner, out string repo, out _))
+        {
+            return (owner, repo);
         }
 
         throw new FormatException($"Expected GitHub repository as 'owner/repo' or GitHub URL, got '{repositoryOrUrl}'.");
+    }
+
+    private static bool IsValidGitHubSegment(string segment)
+    {
+        if (string.IsNullOrWhiteSpace(segment) || segment is "." or "..")
+        {
+            return false;
+        }
+
+        foreach (char c in segment)
+        {
+            if (!(char.IsLetterOrDigit(c) || c is '-' or '_' or '.'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public async Task<ReleaseDescriptor> GetLatestReleaseAsync(
@@ -94,6 +165,28 @@ public sealed class GitHubReleaseClient(
         int limit = 15,
         CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return [];
+        }
+
+        // Direct lookup when the user enters a full GitHub URL (e.g. https://github.com/owner/repo/)
+        // or an exact owner/repo slug. GitHub's /search/repositories endpoint rejects raw URLs and
+        // may omit freshly created or private repositories.
+        if (TryParseOwnerRepo(query, out string owner, out string repoName, out bool isExplicitGitHubUrl))
+        {
+            var direct = await TryGetRepositorySearchResultAsync(owner, repoName, cancellationToken);
+            if (direct is not null)
+            {
+                return [direct];
+            }
+
+            if (isExplicitGitHubUrl)
+            {
+                return [];
+            }
+        }
+
         string url = $"https://api.github.com/search/repositories?q={Uri.EscapeDataString(query.Trim())}&per_page={Math.Clamp(limit, 1, 30)}";
         using var req = CreateRequest(url);
         using var resp = await httpClient.SendAsync(req, cancellationToken);
@@ -115,6 +208,58 @@ public sealed class GitHubReleaseClient(
             Description: item.Description,
             HomepageUrl: item.HtmlUrl,
             Publisher: item.Owner?.Login)).ToList();
+    }
+
+    private async Task<PackageSearchResult?> TryGetRepositorySearchResultAsync(
+        string owner,
+        string repoName,
+        CancellationToken cancellationToken)
+    {
+        string repoUrl = $"https://api.github.com/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repoName)}";
+        using var req = CreateRequest(repoUrl);
+        using var resp = await httpClient.SendAsync(req, cancellationToken);
+        if (resp.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        resp.EnsureSuccessStatusCode();
+        string json = await resp.Content.ReadAsStringAsync(cancellationToken);
+        var item = JsonSerializer.Deserialize(json, ReleaseApiJsonContext.Default.GitHubRepoItemDto);
+        if (item is null)
+        {
+            return null;
+        }
+
+        string fullName = string.IsNullOrWhiteSpace(item.FullName) ? $"{owner}/{repoName}" : item.FullName;
+        string? latestVersion = null;
+        try
+        {
+            var latest = await GetLatestReleaseAsync(fullName, includePrerelease: false, cancellationToken);
+            latestVersion = latest.Version;
+        }
+        catch
+        {
+            try
+            {
+                var pre = await GetLatestReleaseAsync(fullName, includePrerelease: true, cancellationToken);
+                latestVersion = pre.Version;
+            }
+            catch
+            {
+                // Repository may not have published releases yet; still surface the repo record.
+            }
+        }
+
+        return new PackageSearchResult(
+            Provider: PackageProviderKind.Portable,
+            PackageId: fullName,
+            DisplayName: string.IsNullOrWhiteSpace(item.Name) ? repoName : item.Name,
+            Source: "github",
+            LatestVersion: latestVersion,
+            Description: item.Description,
+            HomepageUrl: item.HtmlUrl ?? $"https://github.com/{fullName}",
+            Publisher: item.Owner?.Login ?? owner);
     }
 
     private async Task<(string Json, bool FromNotModifiedCache)> FetchWithETagAsync(
@@ -277,6 +422,7 @@ public sealed class GitLabAssetLinkDto
 [JsonSerializable(typeof(GitHubReleaseDto))]
 [JsonSerializable(typeof(List<GitHubReleaseDto>))]
 [JsonSerializable(typeof(GitHubRepoSearchDto))]
+[JsonSerializable(typeof(GitHubRepoItemDto))]
 [JsonSerializable(typeof(GitLabReleaseDto))]
 [JsonSerializable(typeof(List<GitLabReleaseDto>))]
 public sealed partial class ReleaseApiJsonContext : JsonSerializerContext;
