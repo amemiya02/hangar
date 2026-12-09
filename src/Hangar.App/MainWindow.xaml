@@ -28,7 +28,7 @@
                     <Image Source="ms-appx:///Assets/Hangar.png" Width="20" Height="20" VerticalAlignment="Center" />
                     <TextBlock Text="Hangar" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
                     <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
-                        <TextBlock x:Name="VersionBadgeText" Text="v0.1.1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock x:Name="VersionBadgeText" Text="v0.1.2" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     </Border>
                     <Border
                         x:Name="AdminModeBadge"

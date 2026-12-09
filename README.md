@@ -11,8 +11,8 @@
 </p>
 
 <p>
-  <a href="https://github.com/amemiya02/hangar/releases/tag/v0.1.1">
-    <img src="https://img.shields.io/badge/release-v0.1.1-0078D4?style=flat-square&logo=github" alt="Release v0.1.1" />
+  <a href="https://github.com/amemiya02/hangar/releases/tag/v0.1.2">
+    <img src="https://img.shields.io/badge/release-v0.1.2-0078D4?style=flat-square&logo=github" alt="Release v0.1.2" />
   </a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64%20%7C%20ARM64)-0078D4?style=flat-square&logo=windows11" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/.NET-10%20LTS-512BD4?style=flat-square&logo=dotnet" alt=".NET 10 LTS" />
@@ -109,7 +109,7 @@ No fragile `winget.exe` text scraping. No slow PowerShell polling loops. No brok
 ## Quick Start
 
 ### Install from GitHub Releases
-1. Download `Hangar-0.1.1-win-x64.zip` (and `SHA256SUMS`) from [Releases](https://github.com/amemiya02/hangar/releases/tag/v0.1.1).
+1. Download `Hangar-0.1.2-win-x64.zip` (and `SHA256SUMS`) from [Releases](https://github.com/amemiya02/hangar/releases/tag/v0.1.2).
 2. Extract to a clean tools directory (for example `E:\Tools\Hangar`).
 3. Launch **`Hangar.App.exe`** for the Windows 11 Fluent desktop UI, or run **`hangar.exe`** from your terminal:
 

@@ -47,10 +47,19 @@ if (-not $vcvars) { throw "Could not locate MSVC vcvars64.bat via vswhere." }
 if (-not $cmake) { throw "Could not locate cmake.exe." }
 
 $ninja = (Get-Command ninja -ErrorAction SilentlyContinue).Source
+$selectedGenerator = if ($ninja) { "Ninja" } else { "NMake Makefiles" }
 $generatorArgs = if ($ninja) {
     "-G Ninja `"-DCMAKE_MAKE_PROGRAM=$ninja`""
 } else {
     "-G `"NMake Makefiles`""
+}
+
+$cacheFile = Join-Path $buildDir "CMakeCache.txt"
+if (Test-Path $cacheFile) {
+    $genLine = Select-String -Path $cacheFile -Pattern '^CMAKE_GENERATOR:INTERNAL=(.+)$' | Select-Object -First 1
+    if ($genLine -and $genLine.Matches[0].Groups[1].Value.Trim() -ne $selectedGenerator) {
+        Remove-Item -Recurse -Force $buildDir
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $buildDir, $outDir | Out-Null

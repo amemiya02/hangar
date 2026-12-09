@@ -11,8 +11,8 @@
 </p>
 
 <p>
-  <a href="https://github.com/amemiya02/hangar/releases/tag/v0.1.1">
-    <img src="https://img.shields.io/badge/release-v0.1.1-0078D4?style=flat-square&logo=github" alt="版本 v0.1.1" />
+  <a href="https://github.com/amemiya02/hangar/releases/tag/v0.1.2">
+    <img src="https://img.shields.io/badge/release-v0.1.2-0078D4?style=flat-square&logo=github" alt="版本 v0.1.2" />
   </a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64%20%7C%20ARM64)-0078D4?style=flat-square&logo=windows11" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/.NET-10%20LTS-512BD4?style=flat-square&logo=dotnet" alt=".NET 10 LTS" />
@@ -109,7 +109,7 @@
 ## 快速开始
 
 ### 从 GitHub Releases 安装
-1. 前往 [Releases](https://github.com/amemiya02/hangar/releases/tag/v0.1.1) 下载 `Hangar-0.1.1-win-x64.zip`（及 `SHA256SUMS`）。
+1. 前往 [Releases](https://github.com/amemiya02/hangar/releases/tag/v0.1.2) 下载 `Hangar-0.1.2-win-x64.zip`（及 `SHA256SUMS`）。
 2. 解压至本地工具目录（例如 `E:\Tools\Hangar`）。
 3. 双击 **`Hangar.App.exe`** 打开 Windows 11 Fluent 桌面界面，或在终端中使用 **`hangar.exe`**：
 
