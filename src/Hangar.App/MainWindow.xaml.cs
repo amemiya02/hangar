@@ -19,6 +19,7 @@ public sealed partial class MainWindow : Window
     private readonly DialogService _dialogService;
     private readonly SelfUpdateService _selfUpdateService;
     private readonly HangarPaths _paths;
+    private readonly UpdatesViewModel _updatesViewModel;
     private SelfUpdateCheckResult? _pendingAppUpdate;
     private string _currentPageTag = "catalog";
     private bool _postElevationResumeHandled;
@@ -42,6 +43,8 @@ public sealed partial class MainWindow : Window
         _dialogService = App.Services.GetRequiredService<DialogService>();
         _selfUpdateService = App.Services.GetRequiredService<SelfUpdateService>();
         _paths = App.Services.GetRequiredService<HangarPaths>();
+        _updatesViewModel = App.Services.GetRequiredService<UpdatesViewModel>();
+        _updatesViewModel.UpdateCountChanged += OnUpdateCountChanged;
 
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Hangar.ico");
         if (File.Exists(iconPath))
@@ -294,9 +297,15 @@ public sealed partial class MainWindow : Window
         Activate();
     }
 
+    private void OnUpdateCountChanged(int count)
+    {
+        DispatcherQueue.TryEnqueue(() => UpdateBadge(count));
+    }
+
     private void ExitApplication()
     {
         HangarLocalizer.LanguageChanged -= OnLanguageChanged;
+        _updatesViewModel.UpdateCountChanged -= OnUpdateCountChanged;
         _allowClose = true;
         _trayService.Dispose();
         Close();

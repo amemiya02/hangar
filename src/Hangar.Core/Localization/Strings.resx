@@ -59,6 +59,15 @@ Close these processes now to complete the atomic junction swap, or defer the swa
   <data name="Dialog.LockPrimary" xml:space="preserve"><value>Close &amp; Swap Now</value></data>
   <data name="Dialog.LockClose" xml:space="preserve"><value>Defer Swap</value></data>
   <data name="Dialog.Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Dialog.WinGetInteractiveRetryTitle" xml:space="preserve"><value>Silent update failed — retry interactively?</value></data>
+  <data name="Dialog.WinGetInteractiveRetryContent" xml:space="preserve"><value>"{0}" failed during silent update:
+
+{1}
+
+This usually happens when files or virtual camera/capture DLLs are locked by another running app (such as browsers or chat apps), or when the installer requires interactive confirmation.
+
+Would you like to retry with the installer's interactive UI?</value></data>
+  <data name="Dialog.WinGetInteractiveRetryPrimary" xml:space="preserve"><value>Retry Interactively</value></data>
 
   <!-- Common Labels & Buttons -->
   <data name="Common.All" xml:space="preserve"><value>All</value></data>

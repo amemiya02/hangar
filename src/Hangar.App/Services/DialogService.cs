@@ -85,6 +85,26 @@ public sealed class DialogService
         };
     }
 
+    public async Task<bool> ConfirmInteractiveWinGetRetryAsync(string packageName, string errorDetails)
+    {
+        if (XamlRoot is null)
+        {
+            return false;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = HangarLocalizer.Get("Dialog.WinGetInteractiveRetryTitle"),
+            Content = HangarLocalizer.Format("Dialog.WinGetInteractiveRetryContent", packageName, errorDetails),
+            PrimaryButtonText = HangarLocalizer.Get("Dialog.WinGetInteractiveRetryPrimary"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
     public async Task ShowMessageAsync(string title, string message)
     {
         if (XamlRoot is null)

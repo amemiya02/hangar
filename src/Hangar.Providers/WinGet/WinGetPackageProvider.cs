@@ -234,7 +234,7 @@ public sealed class WinGetPackageProvider(
         }
 
         var options = WinGetComFactory.CreateInstallOptions();
-        options.PackageInstallMode = PackageInstallMode.Silent;
+        options.PackageInstallMode = request.Interactive ? PackageInstallMode.Interactive : PackageInstallMode.Silent;
         options.PackageInstallScope = request.Scope == Hangar.Core.Domain.PackageInstallScope.Machine
             ? Microsoft.Management.Deployment.PackageInstallScope.SystemOrUnknown
             : Microsoft.Management.Deployment.PackageInstallScope.UserOrUnknown;
@@ -294,6 +294,8 @@ public sealed class WinGetPackageProvider(
             }, cancellationToken);
         }
 
+        string? installFailure = ok ? null : FormatWinGetInstallFailure("install", result);
+
         await auditLogger.RecordAsync(
             "install",
             ok ? AuditOutcome.Success : AuditOutcome.Failed,
@@ -301,7 +303,7 @@ public sealed class WinGetPackageProvider(
             package.Id,
             null,
             installedVer,
-            errorMessage: ok ? null : $"WinGet COM InstallResultStatus={result.Status} (0x{result.ExtendedErrorCode?.HResult:X8})",
+            errorMessage: installFailure,
             cancellationToken: cancellationToken);
 
         return new PackageOperationResult(
@@ -309,7 +311,7 @@ public sealed class WinGetPackageProvider(
             PackageId: package.Id,
             Provider: PackageProviderKind.WinGet,
             Version: installedVer,
-            Message: ok ? $"Installed {package.Id} ({installedVer}) via WinGet COM." : $"WinGet COM install failed: {result.Status}");
+            Message: ok ? $"Installed {package.Id} ({installedVer}) via WinGet COM." : installFailure);
     }
 
     public async Task<PackageOperationResult> UpgradeAsync(
@@ -348,7 +350,7 @@ public sealed class WinGetPackageProvider(
 
         string? fromVer = package.InstalledVersion?.Version;
         var options = WinGetComFactory.CreateInstallOptions();
-        options.PackageInstallMode = PackageInstallMode.Silent;
+        options.PackageInstallMode = request.Interactive ? PackageInstallMode.Interactive : PackageInstallMode.Silent;
         options.AcceptPackageAgreements = true;
 
         if (!string.IsNullOrWhiteSpace(request.TargetVersion))
@@ -388,6 +390,8 @@ public sealed class WinGetPackageProvider(
             }, cancellationToken);
         }
 
+        string? upgradeFailure = ok ? null : FormatWinGetInstallFailure("upgrade", result);
+
         await auditLogger.RecordAsync(
             "upgrade",
             ok ? AuditOutcome.Success : AuditOutcome.Failed,
@@ -395,7 +399,7 @@ public sealed class WinGetPackageProvider(
             package.Id,
             fromVer,
             toVer,
-            errorMessage: ok ? null : $"WinGet COM UpgradeStatus={result.Status}",
+            errorMessage: upgradeFailure,
             cancellationToken: cancellationToken);
 
         return new PackageOperationResult(
@@ -403,7 +407,25 @@ public sealed class WinGetPackageProvider(
             PackageId: package.Id,
             Provider: PackageProviderKind.WinGet,
             Version: toVer,
-            Message: ok ? $"Upgraded {package.Id} to {toVer} via WinGet COM." : $"WinGet COM upgrade failed: {result.Status}");
+            Message: ok ? $"Upgraded {package.Id} to {toVer} via WinGet COM." : upgradeFailure);
+    }
+
+    private static string FormatWinGetInstallFailure(string operation, InstallResult result)
+    {
+        var details = new List<string>(2);
+        if (result.InstallerErrorCode != 0)
+        {
+            details.Add($"InstallerExitCode={result.InstallerErrorCode}");
+        }
+
+        if (result.ExtendedErrorCode is { HResult: not 0 } ext)
+        {
+            details.Add($"0x{ext.HResult:X8}");
+        }
+
+        return details.Count > 0
+            ? $"WinGet COM {operation} failed: {result.Status} ({string.Join(", ", details)})"
+            : $"WinGet COM {operation} failed: {result.Status}";
     }
 
     public async Task<PackageOperationResult> UninstallAsync(

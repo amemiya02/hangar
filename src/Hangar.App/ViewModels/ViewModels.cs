@@ -313,11 +313,13 @@ public sealed partial class UpdatesViewModel : ObservableObject
     public bool CanRestartAsAdmin => !IsElevated;
 
     public ObservableCollection<PackageUpdateInfo> Updates { get; } = [];
+    public event Action<int>? UpdateCountChanged;
 
     public UpdatesViewModel(PackageOrchestrator orchestrator, DialogService dialogService)
     {
         _orchestrator = orchestrator;
         _dialogService = dialogService;
+        Updates.CollectionChanged += (_, _) => UpdateCountChanged?.Invoke(Updates.Count);
         StatusText = HangarLocalizer.Get("Updates.StatusInitial");
         HangarLocalizer.LanguageChanged += () =>
         {
@@ -388,6 +390,23 @@ public sealed partial class UpdatesViewModel : ObservableObject
                         PackageId = item.PackageId,
                         Source = item.Source,
                         ForceCloseLockingProcesses = true,
+                        ConfirmedMotwRemoval = true
+                    }, progress, cancellationToken);
+                }
+            }
+
+            if (!res.Succeeded && item.Provider == PackageProviderKind.WinGet)
+            {
+                bool retryInteractive = await _dialogService.ConfirmInteractiveWinGetRetryAsync(
+                    item.DisplayName,
+                    res.Message ?? "InstallError");
+                if (retryInteractive)
+                {
+                    res = await _orchestrator.UpgradeAsync(item.Provider, new PackageUpgradeRequest
+                    {
+                        PackageId = item.PackageId,
+                        Source = item.Source,
+                        Interactive = true,
                         ConfirmedMotwRemoval = true
                     }, progress, cancellationToken);
                 }

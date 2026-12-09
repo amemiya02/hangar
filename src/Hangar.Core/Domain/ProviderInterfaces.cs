@@ -19,6 +19,7 @@ public sealed record PackageInstallRequest
     public bool RequireChecksumVerification { get; init; }
     public bool ConfirmedMotwRemoval { get; init; }
     public bool AllowUnsignedBinaries { get; init; } = true;
+    public bool Interactive { get; init; }
 }
 
 public sealed record PackageUpgradeRequest
@@ -30,6 +31,7 @@ public sealed record PackageUpgradeRequest
     public bool DeferSwapIfLocked { get; init; } = true;
     public bool RunDefenderScan { get; init; }
     public bool ConfirmedMotwRemoval { get; init; }
+    public bool Interactive { get; init; }
 }
 
 public sealed record PackageUninstallRequest
