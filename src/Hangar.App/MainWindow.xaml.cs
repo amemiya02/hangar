@@ -27,6 +27,8 @@ public sealed partial class MainWindow : Window
     private readonly HangarPaths _paths;
     private readonly HangarRepository _repository;
     private readonly UpdatesViewModel _updatesViewModel;
+    private readonly PackageOperations _operations;
+    private readonly ExitCommands _exitCommands;
     private SelfUpdateCheckResult? _pendingAppUpdate;
     private string _currentPageTag = "catalog";
     private bool _postElevationResumeHandled;
@@ -54,6 +56,8 @@ public sealed partial class MainWindow : Window
         _paths = App.Services.GetRequiredService<HangarPaths>();
         _repository = App.Services.GetRequiredService<HangarRepository>();
         _updatesViewModel = App.Services.GetRequiredService<UpdatesViewModel>();
+        _operations = App.Services.GetRequiredService<PackageOperations>();
+        _exitCommands = new ExitCommands(_operations, () => TryRestartAsAdministrator(), ExitApplication);
         _updatesViewModel.UpdateCountChanged += OnUpdateCountChanged;
 
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Hangar.ico");
@@ -76,9 +80,9 @@ public sealed partial class MainWindow : Window
 
         _trayService.Initialize(hwnd);
         _trayService.ShowWindowRequested += () => DispatcherQueue.TryEnqueue(RestoreWindow);
-        _trayService.ExitRequested += () => DispatcherQueue.TryEnqueue(ExitApplication);
+        _trayService.ExitRequested += () => DispatcherQueue.TryEnqueue(() => _ = _exitCommands.ExitAsync(TellFromTray));
         _trayService.CheckAppUpdateRequested += () => DispatcherQueue.TryEnqueue(() => _ = CheckForAppUpdateAsync(userInitiated: true));
-        _trayService.RestartAsAdminRequested += () => DispatcherQueue.TryEnqueue(() => _ = TryRestartAsAdministrator());
+        _trayService.RestartAsAdminRequested += () => DispatcherQueue.TryEnqueue(() => _ = _exitCommands.RestartAsAdministratorAsync(TellFromTray));
         _trayService.BalloonClicked += page => DispatcherQueue.TryEnqueue(() =>
         {
             RestoreWindow();
@@ -118,6 +122,7 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    /// <summary>The caller has made sure that no package operation runs, see <see cref="PackageOperations.TryBegin"/>.</summary>
     public ElevationLaunchResult TryRestartAsAdministrator(string? targetPageTag = null, bool autoUpgradeWinGet = false)
     {
         if (IsElevated)
@@ -146,15 +151,14 @@ public sealed partial class MainWindow : Window
         return result;
     }
 
-    private async void TitleBarElevateButton_Click(object sender, RoutedEventArgs e)
+    private async void TitleBarElevateButton_Click(object sender, RoutedEventArgs e) =>
+        await _exitCommands.RestartAsAdministratorAsync(_dialogService.ShowMessageAsync);
+
+    /// <summary>The window may be hidden, and a dialog with it.</summary>
+    private Task TellFromTray(string title, string message)
     {
-        var result = TryRestartAsAdministrator();
-        if (result.Outcome == ElevationLaunchOutcome.Failed)
-        {
-            await _dialogService.ShowMessageAsync(
-                HangarLocalizer.Get("Privilege.RestartAsAdmin"),
-                HangarLocalizer.Format("Privilege.Failed", result.ErrorMessage ?? "Unknown error"));
-        }
+        _trayService.ShowBalloonNotification(title, message);
+        return Task.CompletedTask;
     }
 
     public void RequestRestartForSelfUpdate()
@@ -235,6 +239,13 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (!_operations.TryBegin())
+        {
+            AppUpdateInfoBar.Message = HangarLocalizer.Get("Common.OperationRunning");
+            return;
+        }
+
+        bool restarting = false;
         BannerUpdateButton.IsEnabled = false;
         AppUpdateInfoBar.Message = HangarLocalizer.Format("Banner.Downloading", _pendingAppUpdate.LatestVersion);
         try
@@ -249,6 +260,7 @@ public sealed partial class MainWindow : Window
 
             if (result.Succeeded && result.RestartRequired)
             {
+                restarting = true;
                 RequestRestartForSelfUpdate();
             }
             else
@@ -263,6 +275,13 @@ public sealed partial class MainWindow : Window
             AppUpdateInfoBar.Severity = InfoBarSeverity.Error;
             AppUpdateInfoBar.Message = HangarLocalizer.Format("Banner.SelfUpdateFailed", ex.Message);
             BannerUpdateButton.IsEnabled = true;
+        }
+        finally
+        {
+            if (!restarting)
+            {
+                _operations.End();
+            }
         }
     }
 

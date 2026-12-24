@@ -3,6 +3,7 @@ using System.Globalization;
 using Hangar.App.Services;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
+using Hangar.Core.Orchestration;
 using Hangar.Core.Persistence;
 using Hangar.Core.Runtime;
 using Microsoft.Extensions.DependencyInjection;
@@ -109,6 +110,9 @@ public partial class App : Application
         try
         {
             await OpenMainWindowAsync();
+
+            // An update cannot delete the folder it was applied from.
+            _ = Task.Run(() => Services.GetRequiredService<SelfUpdateService>().DeleteFinishedStagingDirectories());
         }
         catch (Exception ex)
         {

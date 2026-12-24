@@ -19,6 +19,7 @@
     <!-- Linked instead of referenced: Hangar.App.exe needs WinUI and a display, the view models do not. -->
     <Compile Include="..\..\src\Hangar.App\ViewModels\**\*.cs" LinkBase="ViewModels" />
     <Compile Include="..\..\src\Hangar.App\Services\ErrorLog.cs" LinkBase="Services" />
+    <Compile Include="..\..\src\Hangar.App\Services\ExitCommands.cs" LinkBase="Services" />
     <Compile Include="..\..\src\Hangar.App\Services\PackageUpdateMonitor.cs" LinkBase="Services" />
     <Compile Include="..\..\src\Hangar.App\Services\SingleInstance.cs" LinkBase="Services" />
     <Compile Include="..\..\src\Hangar.App\Services\WindowSizing.cs" LinkBase="Services" />
