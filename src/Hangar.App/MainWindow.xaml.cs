@@ -69,9 +69,9 @@ public sealed partial class MainWindow : Window
         _trayService.Initialize(hwnd);
         _trayService.ShowWindowRequested += () => DispatcherQueue.TryEnqueue(RestoreWindow);
         _trayService.ExitRequested += () => DispatcherQueue.TryEnqueue(ExitApplication);
-        _trayService.CheckAppUpdateRequested += () => DispatcherQueue.TryEnqueue(() => _ = CheckForAppUpdateAsync(showUpToDateBanner: true));
+        _trayService.CheckAppUpdateRequested += () => DispatcherQueue.TryEnqueue(() => _ = CheckForAppUpdateAsync(userInitiated: true));
         _trayService.RestartAsAdminRequested += () => DispatcherQueue.TryEnqueue(() => _ = TryRestartAsAdministrator());
-        _trayService.UpdatesDiscovered += count => DispatcherQueue.TryEnqueue(() => UpdateBadge(count));
+        _trayService.UpdatesDiscovered += found => DispatcherQueue.TryEnqueue(() => ShowDiscoveredUpdates(found));
 
         HangarLocalizer.LanguageChanged += OnLanguageChanged;
 
@@ -83,7 +83,7 @@ public sealed partial class MainWindow : Window
         {
             _dialogService.XamlRoot = ContentFrame.XamlRoot;
             ApplyShellLocalization();
-            _ = CheckForAppUpdateAsync(showUpToDateBanner: false);
+            _ = CheckForAppUpdateAsync(userInitiated: false);
 
             if (!_postElevationResumeHandled &&
                 IsElevated &&
@@ -158,8 +158,14 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task CheckForAppUpdateAsync(bool showUpToDateBanner)
+    private async Task CheckForAppUpdateAsync(bool userInitiated)
     {
+        // The window may be hidden, so a check started from the tray answers there too.
+        if (userInitiated)
+        {
+            _trayService.ShowBalloonNotification("Hangar", HangarLocalizer.Format("Settings.AppUpdateChecking", SelfUpdateService.DefaultRepository));
+        }
+
         try
         {
             var check = await _selfUpdateService.CheckForUpdateAsync();
@@ -175,18 +181,28 @@ public sealed partial class MainWindow : Window
                     HangarLocalizer.Format("Tray.AppUpdateBalloonTitle", check.LatestVersion),
                     HangarLocalizer.Get("Tray.AppUpdateBalloonMessage"));
             }
-            else if (showUpToDateBanner)
+            else if (userInitiated)
             {
                 AppUpdateInfoBar.Severity = InfoBarSeverity.Success;
                 AppUpdateInfoBar.Title = HangarLocalizer.Get("Banner.UpToDateTitle");
                 AppUpdateInfoBar.Message = HangarLocalizer.Format("Banner.UpToDateMessage", check.CurrentVersion);
                 BannerUpdateButton.IsEnabled = false;
                 AppUpdateInfoBar.IsOpen = true;
+                _trayService.ShowBalloonNotification(AppUpdateInfoBar.Title, AppUpdateInfoBar.Message);
             }
+        }
+        catch (Exception ex) when (userInitiated)
+        {
+            AppUpdateInfoBar.Severity = InfoBarSeverity.Error;
+            AppUpdateInfoBar.Title = "Hangar";
+            AppUpdateInfoBar.Message = HangarLocalizer.Format("Settings.AppUpdateCheckFailed", PackageUpdateMonitor.WithoutCredentials(ex.Message));
+            BannerUpdateButton.IsEnabled = _pendingAppUpdate is not null;
+            AppUpdateInfoBar.IsOpen = true;
+            _trayService.ShowBalloonNotification(AppUpdateInfoBar.Title, AppUpdateInfoBar.Message);
         }
         catch
         {
-            // Offline or unreleased repo — fail silently on background startup check
+            // Offline or unreleased repo: the check at start-up stays quiet
         }
     }
 
@@ -326,6 +342,10 @@ public sealed partial class MainWindow : Window
         AppWindow.Show();
         Activate();
     }
+
+    /// <summary>The badge follows the list, see <see cref="OnUpdateCountChanged"/>.</summary>
+    private void ShowDiscoveredUpdates(ProviderResults<PackageUpdateInfo> found) => _updatesViewModel.ApplyDiscoveredUpdates(
+        PackageUpdateMonitor.KeepUnchecked(found, _updatesViewModel.Updates.Select(u => u.Info)));
 
     private void OnUpdateCountChanged(int count)
     {

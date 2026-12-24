@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
 using Hangar.Core.Runtime;
@@ -13,7 +14,7 @@ namespace Hangar.App.Services;
 /// Native Win32 system tray icon (Shell_NotifyIconW) and background periodic update monitor.
 /// Allows Hangar to monitor WinGet/Scoop/ETag-cached GitHub releases quietly in the background.
 /// </summary>
-public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDisposable
+public sealed class SystemTrayService : IDisposable
 {
     private const uint TrayCallbackMessage = PInvoke.WM_APP + 101;
     private const uint TrayIconId = 0x4847; // "HG"
@@ -25,6 +26,7 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
     private const uint CmdRestartAsAdmin = 1005;
     private const uint CmdExitHangar = 1003;
 
+    private readonly PackageUpdateMonitor _packageUpdates;
     private HWND _hwnd;
     private HICON _customIcon;
     private SUBCLASSPROC? _subclassProc;
@@ -36,7 +38,14 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
     public event Action? ExitRequested;
     public event Action? CheckAppUpdateRequested;
     public event Action? RestartAsAdminRequested;
-    public event Action<int>? UpdatesDiscovered;
+
+    /// <summary>Raised on any thread after every check for package updates that the tray made.</summary>
+    public event Action<ProviderResults<PackageUpdateInfo>>? UpdatesDiscovered;
+
+    public SystemTrayService(PackageOrchestrator orchestrator)
+    {
+        _packageUpdates = new PackageUpdateMonitor(orchestrator, found => UpdatesDiscovered?.Invoke(found), ShowBalloonNotification);
+    }
 
     public unsafe void Initialize(nint windowHandle)
     {
@@ -108,32 +117,6 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
         PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
     }
 
-    public async Task TriggerUpdateCheckNowAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var updates = await orchestrator.CheckAllUpdatesAsync(cancellationToken: cancellationToken);
-            UpdatesDiscovered?.Invoke(updates.Count);
-
-            if (updates.Count > 0)
-            {
-                string preview = string.Join(", ", updates.Take(3).Select(u => u.DisplayName));
-                if (updates.Count > 3)
-                {
-                    preview += HangarLocalizer.Format("Tray.MoreSuffix", updates.Count - 3);
-                }
-
-                ShowBalloonNotification(
-                    HangarLocalizer.Format("Tray.PkgUpdatesBalloonTitle", updates.Count),
-                    preview);
-            }
-        }
-        catch
-        {
-            // Keep background monitor resilient across transient offline states
-        }
-    }
-
     private void StartBackgroundUpdateMonitor(TimeSpan interval)
     {
         _monitorCts?.Cancel();
@@ -148,7 +131,7 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
             {
                 while (await timer.WaitForNextTickAsync(ct))
                 {
-                    await TriggerUpdateCheckNowAsync(ct);
+                    await _packageUpdates.CheckAsync(userInitiated: false, ct);
                 }
             }
             catch (OperationCanceledException)
@@ -184,7 +167,7 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
                     ShowWindowRequested?.Invoke();
                     return new LRESULT(0);
                 case CmdCheckUpdates:
-                    _ = TriggerUpdateCheckNowAsync();
+                    _ = _packageUpdates.CheckAsync(userInitiated: true);
                     return new LRESULT(0);
                 case CmdCheckAppUpdate:
                     CheckAppUpdateRequested?.Invoke();
