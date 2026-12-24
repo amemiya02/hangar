@@ -9,6 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Win32;
+using Windows.Win32.Foundation;
 using WinRT.Interop;
 
 namespace Hangar.App;
@@ -53,6 +55,17 @@ public sealed partial class MainWindow : Window
         }
 
         nint hwnd = WindowNative.GetWindowHandle(this);
+        AppWindow.MoveAndResize(WindowSizing.InitialBounds(AppWindow.Position, GetDpi(), GetWorkArea()));
+        UpdateMinimumSize();
+        AppWindow.Changed += (_, args) =>
+        {
+            // Also raised when the window reaches a monitor with another scaling or work area.
+            if (args.DidPositionChange || args.DidSizeChange)
+            {
+                UpdateMinimumSize();
+            }
+        };
+
         _trayService.Initialize(hwnd);
         _trayService.ShowWindowRequested += () => DispatcherQueue.TryEnqueue(RestoreWindow);
         _trayService.ExitRequested += () => DispatcherQueue.TryEnqueue(ExitApplication);
@@ -62,7 +75,6 @@ public sealed partial class MainWindow : Window
 
         HangarLocalizer.LanguageChanged += OnLanguageChanged;
 
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1260, 840));
         AppWindow.Closing += OnAppWindowClosing;
 
         string initialTag = ParseInitialPageTag();
@@ -288,6 +300,24 @@ public sealed partial class MainWindow : Window
             // Keep background tray update monitor alive when user closes window.
             args.Cancel = true;
             AppWindow.Hide();
+        }
+    }
+
+    private uint GetDpi() => PInvoke.GetDpiForWindow(new HWND(WindowNative.GetWindowHandle(this)));
+
+    private Windows.Graphics.RectInt32 GetWorkArea() =>
+        DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+
+    private void UpdateMinimumSize()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            var minimum = WindowSizing.MinimumSize(GetDpi(), GetWorkArea());
+            if (presenter.PreferredMinimumWidth != minimum.Width || presenter.PreferredMinimumHeight != minimum.Height)
+            {
+                presenter.PreferredMinimumWidth = minimum.Width;
+                presenter.PreferredMinimumHeight = minimum.Height;
+            }
         }
     }
 
