@@ -401,4 +401,15 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Startup.PreviousStillRunning" xml:space="preserve"><value>之前的 Hangar 窗口尚未关闭，因此未重新启动。请通过通知区域中的图标退出它，然后重新启动 Hangar。</value></data>
   <data name="Tray.StillRunningTitle" xml:space="preserve"><value>Hangar 仍在运行</value></data>
   <data name="Tray.StillRunningMessage" xml:space="preserve"><value>Hangar 会在后台检查更新。如需结束，请右键单击此图标并选择“退出 Hangar”。</value></data>
+  <data name="Startup.Failed" xml:space="preserve"><value>Hangar 无法启动。
+
+数据文件夹：{0}
+原因：{1}
+
+Hangar 没有删除或重置任何内容。</value></data>
+  <data name="Startup.FailedLog" xml:space="preserve"><value>详细信息：{0}</value></data>
+  <data name="Startup.OpenFolder" xml:space="preserve"><value>现在打开数据文件夹吗？</value></data>
+  <data name="Startup.AppsDirectoryInvalid" xml:space="preserve"><value>已保存的便携应用文件夹不是有效路径，因此 Hangar 使用默认文件夹：{0}
+
+可在“设置”中另行指定文件夹。</value></data>
 </root>

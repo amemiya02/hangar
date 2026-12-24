@@ -37,7 +37,8 @@ public sealed partial class MainWindow : Window
     public bool IsElevated => PrivilegeService.IsCurrentProcessElevated();
     public bool CanRestartAsAdmin => !IsElevated;
 
-    public MainWindow()
+    /// <param name="startupWarning">What was wrong with the saved settings, if anything.</param>
+    public MainWindow(string? startupWarning = null)
     {
         Loc.AttachDispatcher(DispatcherQueue);
         InitializeComponent();
@@ -99,6 +100,11 @@ public sealed partial class MainWindow : Window
             _dialogService.XamlRoot = ContentFrame.XamlRoot;
             ApplyShellLocalization();
             _ = CheckForAppUpdateAsync(userInitiated: false);
+            if (startupWarning is not null)
+            {
+                _ = _dialogService.ShowMessageAsync("Hangar", startupWarning);
+                startupWarning = null;
+            }
 
             if (!_postElevationResumeHandled &&
                 IsElevated &&
