@@ -23,8 +23,8 @@
     <!-- CLI -->
     <PackageVersion Include="System.CommandLine" Version="2.0.15" />
 
-    <!-- Desktop UI (WinUI 3) -->
-    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <!-- Desktop UI (WinUI 3); the Microsoft.WindowsAppSDK metapackage would also ship its unused AI, ML and Search runtimes -->
+    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
 
     <!-- Testing -->
