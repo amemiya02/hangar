@@ -7,6 +7,43 @@ namespace Hangar.Core.Tests;
 /// <summary>Runtime behaviour while the app is running. Every process is a copy of cmd.exe started by the test itself.</summary>
 public sealed class RuntimeLockTests : RuntimeTestBase
 {
+    [Fact]
+    public async Task UpgradeOfAnAppStartedThroughItsShimIsDeferred()
+    {
+        var shim = new ShimDefinition("sleeper", "sleeper.exe");
+        await Runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "1.0", CreateRunnableZip("1.0"), shim));
+        using var running = await RunningProcess.StartAsync(Paths.GetShimExePath("sleeper"));
+
+        var result = await Runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "2.0", CreateRunnableZip("2.0"), shim));
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.DeferredSwap);
+        Assert.Equal("1.0", File.ReadAllText(Path.Combine(Paths.GetAppCurrentJunction("lockapp"), "ver.txt")));
+        Assert.Empty(Directory.EnumerateFiles(Paths.ShimsDirectory, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task RunningShimIsReplacedByANewerLauncherBinary()
+    {
+        var shim = new ShimDefinition("sleeper", "sleeper.exe");
+        await Runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "1.0", CreateRunnableZip("1.0"), shim));
+        string shimExe = Paths.GetShimExePath("sleeper");
+        string templates = Path.Combine(TempRoot, "templates");
+        Directory.CreateDirectory(templates);
+        byte[] newer = [.. File.ReadAllBytes(shimExe), 0];
+        File.WriteAllBytes(Path.Combine(templates, "hangar-shim-cli.exe"), newer);
+        var runtime = CreateRuntime(templates);
+
+        using (await RunningProcess.StartAsync(shimExe))
+        {
+            Assert.True((await runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "2.0", CreateRunnableZip("2.0"), shim))).DeferredSwap);
+            Assert.Equal(newer, File.ReadAllBytes(shimExe));
+        }
+
+        await runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "2.0", Path.Combine(TempRoot, "lockapp-2.0.zip"), shim));
+        Assert.Equal(["sleeper.exe", "sleeper.shim"], Directory.EnumerateFiles(Paths.ShimsDirectory).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData("RmExplorer")]
     [InlineData("RmCritical")]
