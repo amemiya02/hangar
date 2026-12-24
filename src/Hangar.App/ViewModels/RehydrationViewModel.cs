@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Hangar.App.Services;
 using Hangar.Core.Declarative;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
@@ -13,7 +12,7 @@ public sealed partial class RehydrationViewModel : ObservableObject
 {
     private readonly PackageOrchestrator _orchestrator;
     private readonly RehydrationEngine _rehydrationEngine;
-    private readonly DialogService _dialogService;
+    private readonly IDialogService _dialogService;
 
     [ObservableProperty] public partial string ManifestPath { get; set; }
     [ObservableProperty] public partial string ManifestToml { get; set; } = string.Empty;
@@ -28,7 +27,7 @@ public sealed partial class RehydrationViewModel : ObservableObject
         PackageOrchestrator orchestrator,
         RehydrationEngine rehydrationEngine,
         HangarPaths paths,
-        DialogService dialogService)
+        IDialogService dialogService)
     {
         _orchestrator = orchestrator;
         _rehydrationEngine = rehydrationEngine;

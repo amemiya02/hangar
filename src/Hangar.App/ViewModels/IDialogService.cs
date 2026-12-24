@@ -1,0 +1,20 @@
+namespace Hangar.App.ViewModels;
+
+public enum BatchElevationChoice
+{
+    RestartAsAdmin,
+    ContinueStandard,
+    Cancel
+}
+
+/// <summary>The questions view models ask. Without an answer nothing is changed.</summary>
+public interface IDialogService
+{
+    Task<bool> ConfirmMotwRemovalAsync(string packageName, string? sourceDescription = null);
+
+    Task<bool> ConfirmCloseLockingProcessesAsync(string appName, IReadOnlyList<string> processes);
+
+    Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount);
+
+    Task<bool> ConfirmInteractiveWinGetRetryAsync(string packageName, string errorDetails);
+}

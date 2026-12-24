@@ -4,11 +4,6 @@ using Microsoft.UI.Dispatching;
 
 namespace Hangar.App.Services;
 
-public sealed record LocalizedOption(string Value, string Label)
-{
-    public override string ToString() => Label;
-}
-
 /// <summary>
 /// Reactive WinUI 3 localization binding source backed by HangarLocalizer (.resx).
 /// Exposes strongly-typed properties for compile-time-safe {x:Bind} and {Binding}

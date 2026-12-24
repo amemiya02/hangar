@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Hangar.App.Services;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
@@ -11,7 +10,7 @@ namespace Hangar.App.ViewModels;
 public sealed partial class CatalogViewModel : ObservableObject
 {
     private readonly PackageOrchestrator _orchestrator;
-    private readonly DialogService _dialogService;
+    private readonly IDialogService _dialogService;
 
     [ObservableProperty] public partial string SearchQuery { get; set; } = string.Empty;
     [ObservableProperty] public partial LocalizedOption? SelectedProviderFilter { get; set; }
@@ -21,7 +20,7 @@ public sealed partial class CatalogViewModel : ObservableObject
     public ObservableCollection<PackageSearchResult> Results { get; } = [];
     public ObservableCollection<LocalizedOption> ProviderFilters { get; } = [];
 
-    public CatalogViewModel(PackageOrchestrator orchestrator, DialogService dialogService)
+    public CatalogViewModel(PackageOrchestrator orchestrator, IDialogService dialogService)
     {
         _orchestrator = orchestrator;
         _dialogService = dialogService;

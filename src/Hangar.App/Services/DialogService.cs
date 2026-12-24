@@ -1,17 +1,11 @@
+using Hangar.App.ViewModels;
 using Hangar.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Hangar.App.Services;
 
-public enum BatchElevationChoice
-{
-    RestartAsAdmin,
-    ContinueStandard,
-    Cancel
-}
-
-public sealed class DialogService
+public sealed class DialogService : IDialogService
 {
     public XamlRoot? XamlRoot { get; set; }
 

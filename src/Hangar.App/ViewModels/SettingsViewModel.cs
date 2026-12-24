@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Hangar.App.Services;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
@@ -15,9 +14,10 @@ public sealed partial class SettingsViewModel : ObservableObject
 {
     private readonly HangarPaths _paths;
     private readonly HangarRepository _repository;
-    private readonly CredentialVaultService _vault;
+    private readonly ITokenStore _tokens;
     private readonly DefenderScanner _defenderScanner;
     private readonly SelfUpdateService _selfUpdateService;
+    private readonly IShellService _shell;
     private SelfUpdateCheckResult? _lastAppUpdateCheck;
     private bool _suppressLanguageChange;
 
@@ -38,7 +38,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial string PrivilegeStatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
-    public bool IsElevated => PrivilegeService.IsCurrentProcessElevated();
+    public bool IsElevated => _shell.IsElevated;
     public bool CanRestartAsAdmin => !IsElevated;
 
     public ObservableCollection<LocalizedOption> LanguageOptions { get; } = [];
@@ -47,15 +47,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     public SettingsViewModel(
         HangarPaths paths,
         HangarRepository repository,
-        CredentialVaultService vault,
+        ITokenStore tokens,
         DefenderScanner defenderScanner,
-        SelfUpdateService selfUpdateService)
+        SelfUpdateService selfUpdateService,
+        IShellService shell)
     {
         _paths = paths;
         _repository = repository;
-        _vault = vault;
+        _tokens = tokens;
         _defenderScanner = defenderScanner;
         _selfUpdateService = selfUpdateService;
+        _shell = shell;
         HangarRoot = paths.RootDirectory;
         CustomPortableDirInput = paths.HasCustomAppsDirectory ? paths.AppsDirectory : string.Empty;
 
@@ -120,10 +122,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateInitial", SelfUpdateService.DefaultRepository);
         }
 
-        GitHubTokenStatus = _vault.HasSecret(CredentialVaultService.GitHubTargetName)
+        GitHubTokenStatus = _tokens.Contains(CredentialVaultService.GitHubTargetName)
             ? HangarLocalizer.Get("Settings.TokenConfigured")
             : HangarLocalizer.Get("Settings.TokenAnonymous");
-        GitLabTokenStatus = _vault.HasSecret(CredentialVaultService.GitLabTargetName)
+        GitLabTokenStatus = _tokens.Contains(CredentialVaultService.GitLabTargetName)
             ? HangarLocalizer.Get("Settings.TokenConfigured")
             : HangarLocalizer.Get("Settings.TokenAnonymous");
         DefenderStatusText = _defenderScanner.ResolveMpCmdRunPath() ?? HangarLocalizer.Get("Common.Unavailable");
@@ -189,7 +191,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             AppUpdateStatus = result.Message;
             if (result.Succeeded && result.RestartRequired)
             {
-                App.MainWindowInstance?.RequestRestartForSelfUpdate();
+                _shell.RestartForSelfUpdate();
             }
         }
         catch (Exception ex)
@@ -231,7 +233,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        _vault.StoreSecret(CredentialVaultService.GitHubTargetName, GitHubTokenInput.Trim());
+        _tokens.Store(CredentialVaultService.GitHubTargetName, GitHubTokenInput.Trim());
         GitHubTokenInput = string.Empty;
         StatusText = HangarLocalizer.Get("Settings.StatusSavedGitHubToken");
         await LoadAsync(cancellationToken);
@@ -240,7 +242,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task DeleteGitHubTokenAsync(CancellationToken cancellationToken)
     {
-        _vault.DeleteSecret(CredentialVaultService.GitHubTargetName);
+        _tokens.Delete(CredentialVaultService.GitHubTargetName);
         StatusText = HangarLocalizer.Get("Settings.StatusRemovedGitHubToken");
         await LoadAsync(cancellationToken);
     }
@@ -253,7 +255,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        _vault.StoreSecret(CredentialVaultService.GitLabTargetName, GitLabTokenInput.Trim());
+        _tokens.Store(CredentialVaultService.GitLabTargetName, GitLabTokenInput.Trim());
         GitLabTokenInput = string.Empty;
         StatusText = HangarLocalizer.Get("Settings.StatusSavedGitLabToken");
         await LoadAsync(cancellationToken);
@@ -262,7 +264,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task DeleteGitLabTokenAsync(CancellationToken cancellationToken)
     {
-        _vault.DeleteSecret(CredentialVaultService.GitLabTargetName);
+        _tokens.Delete(CredentialVaultService.GitLabTargetName);
         StatusText = HangarLocalizer.Get("Settings.StatusRemovedGitLabToken");
         await LoadAsync(cancellationToken);
     }
@@ -278,7 +280,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void EnsureShimsInPath()
     {
-        bool changed = UserPathManager.EnsureShimsDirectoryInUserPath();
+        bool changed = _shell.EnsureShimsInUserPath();
         StatusText = changed
             ? HangarLocalizer.Format("Settings.StatusPathAdded", UserPathManager.CanonicalShimsToken)
             : HangarLocalizer.Format("Settings.StatusPathAlreadySet", UserPathManager.CanonicalShimsToken);
@@ -322,7 +324,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void RestartAsAdmin()
     {
-        var result = App.MainWindowInstance?.TryRestartAsAdministrator("settings", autoUpgradeWinGet: false);
+        var result = _shell.RestartAsAdministrator("settings", autoUpgradeWinGet: false);
         if (result is null)
         {
             return;

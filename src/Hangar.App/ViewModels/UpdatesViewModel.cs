@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Hangar.App.Services;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
@@ -12,21 +11,23 @@ namespace Hangar.App.ViewModels;
 public sealed partial class UpdatesViewModel : ObservableObject
 {
     private readonly PackageOrchestrator _orchestrator;
-    private readonly DialogService _dialogService;
+    private readonly IDialogService _dialogService;
+    private readonly IShellService _shell;
 
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
-    public bool IsElevated => PrivilegeService.IsCurrentProcessElevated();
+    public bool IsElevated => _shell.IsElevated;
     public bool CanRestartAsAdmin => !IsElevated;
 
     public ObservableCollection<PackageUpdateInfo> Updates { get; } = [];
     public event Action<int>? UpdateCountChanged;
 
-    public UpdatesViewModel(PackageOrchestrator orchestrator, DialogService dialogService)
+    public UpdatesViewModel(PackageOrchestrator orchestrator, IDialogService dialogService, IShellService shell)
     {
         _orchestrator = orchestrator;
         _dialogService = dialogService;
+        _shell = shell;
         Updates.CollectionChanged += (_, _) => UpdateCountChanged?.Invoke(Updates.Count);
         StatusText = HangarLocalizer.Get("Updates.StatusInitial");
         HangarLocalizer.LanguageChanged += () =>
@@ -135,7 +136,7 @@ public sealed partial class UpdatesViewModel : ObservableObject
     [RelayCommand]
     private void RestartAsAdmin()
     {
-        var result = App.MainWindowInstance?.TryRestartAsAdministrator("updates", autoUpgradeWinGet: false);
+        var result = _shell.RestartAsAdministrator("updates", autoUpgradeWinGet: false);
         if (result is null)
         {
             return;
@@ -181,7 +182,7 @@ public sealed partial class UpdatesViewModel : ObservableObject
 
             if (choice == BatchElevationChoice.RestartAsAdmin)
             {
-                var launch = App.MainWindowInstance?.TryRestartAsAdministrator("updates", autoUpgradeWinGet: true);
+                var launch = _shell.RestartAsAdministrator("updates", autoUpgradeWinGet: true);
                 if (launch?.Outcome == ElevationLaunchOutcome.Launched)
                 {
                     return;

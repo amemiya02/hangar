@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Hangar.App.Services;
 using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
@@ -15,7 +14,7 @@ public sealed partial class PortableViewModel : ObservableObject
     private readonly IPortableReleaseProvider _portableProvider;
     private readonly HeuristicAssetScorer _assetScorer;
     private readonly HangarRepository _repository;
-    private readonly DialogService _dialogService;
+    private readonly IDialogService _dialogService;
     private readonly PortableAdoptionService _adoptionService;
     private readonly HangarPaths _paths;
     private ReleaseDescriptor? _lastRelease;
@@ -47,7 +46,7 @@ public sealed partial class PortableViewModel : ObservableObject
         IPortableReleaseProvider portableProvider,
         HeuristicAssetScorer assetScorer,
         HangarRepository repository,
-        DialogService dialogService,
+        IDialogService dialogService,
         PortableAdoptionService adoptionService,
         HangarPaths paths)
     {
