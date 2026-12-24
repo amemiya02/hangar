@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Text;
 using Hangar.Core.Declarative;
 using Hangar.Core.Domain;
+using Hangar.Core.Networking;
 using Hangar.Core.Persistence;
 using Hangar.Core.Runtime;
 
@@ -54,7 +55,13 @@ public sealed class RehydrationEngine(
         CancellationToken cancellationToken = default)
     {
         var snapshot = await orchestrator.CaptureMachineStateSnapshotAsync(includeLiveExternalProviders, cancellationToken);
-        return diffEngine.ComputeDiff(desired, snapshot);
+        PackageOrchestrator.ThrowIfIncomplete(snapshot.Failures.Where(f => desired.Declares(f.Provider)));
+
+        var plan = diffEngine.ComputeDiff(desired, snapshot);
+        return plan with
+        {
+            Warnings = [.. snapshot.Failures.Select(f => $"{f.Provider} packages were not compared: {f.Message}"), .. plan.Warnings]
+        };
     }
 
     public async Task<RehydrationSummary> ApplyAsync(
@@ -180,19 +187,35 @@ public sealed class RehydrationEngine(
         var sw = Stopwatch.StartNew();
         int maxAttempts = Math.Max(1, maxRetries + 1);
         string lastMessage = string.Empty;
+        bool isPermanent = false;
+        int attempt = 0;
 
-        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        while (attempt < maxAttempts && !isPermanent)
         {
+            if (attempt > 0)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500 * Math.Pow(2, attempt - 1)), cancellationToken);
+            }
+
+            attempt++;
             try
             {
                 var outcome = await ExecuteSingleActionAsync(action, desired, confirmedMotwRemoval, cancellationToken);
-                if (outcome.Succeeded)
+                if (outcome.Succeeded && IsOtherVersionThanPinned(action, outcome.Version))
+                {
+                    lastMessage = $"hangar.toml pins version {action.TargetVersion}, but {outcome.Version} was installed.";
+                    isPermanent = true;
+                }
+                else if (outcome.Succeeded)
                 {
                     sw.Stop();
                     return new RehydrationItemResult(action, true, attempt, sw.Elapsed, outcome.Message ?? "Succeeded.");
                 }
-
-                lastMessage = outcome.Message ?? "Operation returned failure.";
+                else
+                {
+                    lastMessage = outcome.Message ?? "Operation returned failure.";
+                    isPermanent = outcome.IsPermanentFailure;
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -206,17 +229,19 @@ public sealed class RehydrationEngine(
             catch (Exception ex)
             {
                 lastMessage = ex.Message;
-            }
-
-            if (attempt < maxAttempts)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(500 * Math.Pow(2, attempt - 1)), cancellationToken);
+                isPermanent = ex is DownloadException { IsTransient: false };
             }
         }
 
         sw.Stop();
-        return new RehydrationItemResult(action, false, maxAttempts, sw.Elapsed, lastMessage);
+        return new RehydrationItemResult(action, false, attempt, sw.Elapsed, lastMessage);
     }
+
+    private static bool IsOtherVersionThanPinned(RehydrationAction action, string? installedVersion) =>
+        action.Kind is RehydrationActionKind.Install or RehydrationActionKind.ChangeVersion &&
+        !string.IsNullOrWhiteSpace(action.TargetVersion) &&
+        !string.IsNullOrWhiteSpace(installedVersion) &&
+        !MachineStateDiffEngine.VersionsEqual(action.TargetVersion, installedVersion);
 
     private async Task<PackageOperationResult> ExecuteSingleActionAsync(
         RehydrationAction action,
@@ -244,12 +269,13 @@ public sealed class RehydrationEngine(
                         Source = action.Source,
                         TargetVersion = action.TargetVersion,
                         RunDefenderScan = settings.RunDefenderScan,
+                        RequireChecksumVerification = settings.RequireChecksumVerification,
                         ConfirmedMotwRemoval = confirmedMotwRemoval
                     },
                     cancellationToken: cancellationToken);
 
             case RehydrationActionKind.SyncPortableMetadata:
-                return await SyncPortableMetadataAsync(action.PortableSpec!, cancellationToken);
+                return await SyncPortableMetadataAsync(action, cancellationToken);
 
             case RehydrationActionKind.Remove:
                 return await orchestrator.UninstallAsync(
@@ -284,7 +310,8 @@ public sealed class RehydrationEngine(
                 Source = action.WinGetSpec.Source,
                 Version = action.WinGetSpec.Version,
                 Scope = action.WinGetSpec.Scope,
-                CustomArgs = action.WinGetSpec.CustomArgs ?? action.WinGetSpec.OverrideArgs,
+                CustomArgs = action.WinGetSpec.CustomArgs,
+                OverrideArgs = action.WinGetSpec.OverrideArgs,
                 RunDefenderScan = settings.RunDefenderScan,
                 RequireChecksumVerification = settings.RequireChecksumVerification,
                 ConfirmedMotwRemoval = confirmedMotwRemoval
@@ -321,9 +348,10 @@ public sealed class RehydrationEngine(
     }
 
     private async Task<PackageOperationResult> SyncPortableMetadataAsync(
-        PortableManifestPackage spec,
+        RehydrationAction action,
         CancellationToken cancellationToken)
     {
+        PortableManifestPackage spec = action.PortableSpec!;
         string sanitizedId = PackageKey.SanitizePortableAppId(spec.Id);
         string canonicalId = PackageKey.Create(PackageProviderKind.Portable, sanitizedId, spec.Source);
         var pkg = await repository.GetInstalledPackageAsync(canonicalId, cancellationToken)
@@ -343,23 +371,34 @@ public sealed class RehydrationEngine(
             UpdatedAtUtc = DateTimeOffset.UtcNow
         }, cancellationToken);
 
+        string? adoptedFolder = await IsAdoptedAsync(pkg, cancellationToken) ? pkg.InstallDir : null;
         await shimManager.RemoveShimsForPackageAsync(pkg.Id, cancellationToken);
         foreach (var shim in spec.Shims)
         {
-            await shimManager.CreateOrUpdateShimAsync(pkg.Id, sanitizedId, shim, cancellationToken);
+            await shimManager.CreateOrUpdateShimAsync(pkg.Id, sanitizedId, shim, adoptedFolder, cancellationToken);
         }
 
         var existingShortcuts = await repository.GetShortcutsAsync(pkg.Id, cancellationToken);
         foreach (var oldSc in existingShortcuts)
         {
             shellLinkService.RemoveShortcut(oldSc.ShortcutPath);
+            await repository.DeleteShortcutAsync(oldSc.ShortcutPath, cancellationToken);
         }
 
-        string currentJunction = paths.GetAppCurrentJunction(sanitizedId);
+        string baseDirectory = adoptedFolder ?? paths.GetAppCurrentJunction(sanitizedId);
         foreach (var sc in spec.Shortcuts)
         {
-            string target = Path.Combine(currentJunction, sc.TargetRelativePath.Replace('/', '\\').TrimStart('\\'));
-            string lnkPath = shellLinkService.CreateShortcut(sc.Name, target, sc.Arguments, currentJunction);
+            string target = Path.Combine(baseDirectory, sc.TargetRelativePath.Replace('/', '\\').TrimStart('\\'));
+            string? icon = string.IsNullOrWhiteSpace(sc.IconRelativePath)
+                ? null
+                : Path.Combine(baseDirectory, sc.IconRelativePath.Replace('/', '\\').TrimStart('\\'));
+            string lnkPath = shellLinkService.CreateShortcut(
+                sc.Name,
+                target,
+                sc.Arguments,
+                baseDirectory,
+                icon,
+                $"{pkg.DisplayName} (managed by Hangar)");
             await repository.UpsertShortcutAsync(new ShortcutRegistrationRecord
             {
                 InstalledPackageId = pkg.Id,
@@ -371,7 +410,26 @@ public sealed class RehydrationEngine(
             }, cancellationToken);
         }
 
-        return new PackageOperationResult(true, spec.Id, PackageProviderKind.Portable, pkg.CurrentVersion, "Synchronized shims, shortcuts, and match rules.");
+        string message = "Synchronized shims, shortcuts, and match rules.";
+        return new PackageOperationResult(
+            true,
+            spec.Id,
+            PackageProviderKind.Portable,
+            pkg.CurrentVersion,
+            action.Warning is null ? message : $"{message} {action.Warning}");
+    }
+
+    /// <summary>Adopted apps run from their own folder and have no "current" junction; the runtime records that folder as install path.</summary>
+    private async Task<bool> IsAdoptedAsync(InstalledPackageRecord pkg, CancellationToken cancellationToken)
+    {
+        var active = (await repository.GetVersionHistoryAsync(pkg.Id, cancellationToken)).FirstOrDefault(v => v.IsActive);
+        return active is null
+            ? PortableRuntimeService.IsExternalInPlaceInstall(pkg)
+            : !string.IsNullOrWhiteSpace(pkg.InstallDir) &&
+              string.Equals(
+                  Path.TrimEndingDirectorySeparator(Path.GetFullPath(active.InstallPath)),
+                  Path.TrimEndingDirectorySeparator(Path.GetFullPath(pkg.InstallDir)),
+                  StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<PackageOperationResult> ExecuteWinGetConfigureAsync(

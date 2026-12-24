@@ -5,6 +5,15 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Hangar.Core.Runtime;
 
+public enum ShimsPathState
+{
+    Missing,
+
+    /// <summary>Saved in the user's PATH, but this process was started before that.</summary>
+    NeedsNewTerminal,
+    Active
+}
+
 /// <summary>
 /// Token-level HKCU\Environment PATH manager enforcing Zero PATH Pollution:
 /// ONLY %LocalAppData%\Hangar\shims is ever added to user PATH, preserving existing unexpanded tokens
@@ -13,6 +22,26 @@ namespace Hangar.Core.Runtime;
 public static class UserPathManager
 {
     public const string CanonicalShimsToken = @"%LocalAppData%\Hangar\shims";
+
+    /// <summary>Whether commands in <paramref name="shimsDirectory"/> can be started by name. Reads only.</summary>
+    public static ShimsPathState GetShimsPathState(string shimsDirectory)
+    {
+        if (IsShimsDirectoryInPath(Environment.GetEnvironmentVariable("PATH"), shimsDirectory))
+        {
+            return ShimsPathState.Active;
+        }
+
+        using RegistryKey? envKey = Registry.CurrentUser.OpenSubKey("Environment");
+        string? userPath = envKey?.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+        return IsShimsDirectoryInPath(userPath, shimsDirectory) ? ShimsPathState.NeedsNewTerminal : ShimsPathState.Missing;
+    }
+
+    /// <summary>Compares expanded paths, so it also finds <see cref="CanonicalShimsToken"/>.</summary>
+    public static bool IsShimsDirectoryInPath(string? rawPath, string shimsDirectory)
+    {
+        AddPathToken(rawPath ?? string.Empty, shimsDirectory, out bool missing);
+        return !missing;
+    }
 
     public static bool EnsureShimsDirectoryInUserPath(string? customShimsPath = null)
     {

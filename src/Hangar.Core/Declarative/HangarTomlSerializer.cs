@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
 using Tomlyn;
 using Tomlyn.Model;
@@ -398,7 +399,7 @@ public static class HangarTomlSerializer
             {
                 Id = id,
                 Repo = repo,
-                Source = GetOptionalString(table, "source") ?? InferPortableSource(repo),
+                Source = GetOptionalString(table, "source") ?? PortableSourceResolver.Resolve(repo),
                 Version = GetOptionalString(table, "version"),
                 AssetMatch = assetMatch,
                 AssetMatchMode = matchMode,
@@ -427,27 +428,6 @@ public static class HangarTomlSerializer
         }
 
         return list;
-    }
-
-    private static string InferPortableSource(string repo)
-    {
-        if (repo.Contains("gitlab", StringComparison.OrdinalIgnoreCase))
-        {
-            return "gitlab";
-        }
-
-        if (repo.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            repo.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            if (repo.Contains("github.com/", StringComparison.OrdinalIgnoreCase))
-            {
-                return "github";
-            }
-
-            return "direct";
-        }
-
-        return "github";
     }
 
     private static void CollectUnknownKeys(TomlTable table, string? section, List<string> unknownKeys, params ReadOnlySpan<string> known)

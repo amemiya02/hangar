@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Globalization;
 using System.Resources;
+using System.Runtime.Loader;
 using Hangar.Core.Localization;
 
 namespace Hangar.Core.Tests;
@@ -56,6 +57,40 @@ public sealed class HangarLocalizerTests
         {
             HangarLocalizer.LanguageChanged -= OnChanged;
             HangarLocalizer.SetLanguage(previous);
+        }
+    }
+
+    /// <summary>The culture is captured once per process, so each case loads a fresh copy of Hangar.Core.</summary>
+    [Theory]
+    [InlineData("zh-CN", "zh-CN")]
+    [InlineData("en-US", "en-US")]
+    [InlineData("de-DE", "en-US")]
+    public void AutomaticLanguageFollowsTheDisplayLanguageOfTheUser(string displayLanguage, string expected)
+    {
+        var context = new AssemblyLoadContext(displayLanguage, isCollectible: true);
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        CultureInfo? previousDefault = CultureInfo.DefaultThreadCurrentUICulture;
+        try
+        {
+            Type localizer = context.LoadFromAssemblyPath(typeof(HangarLocalizer).Assembly.Location).GetType(typeof(HangarLocalizer).FullName!, throwOnError: true)!;
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(displayLanguage);
+            var setLanguage = localizer.GetMethod(nameof(HangarLocalizer.SetLanguage))!;
+            var effective = localizer.GetProperty(nameof(HangarLocalizer.EffectiveCulture))!;
+
+            setLanguage.Invoke(null, ["auto", null]);
+            Assert.Equal(expected, ((CultureInfo)effective.GetValue(null)!).Name);
+
+            // Switching away and back must not lose the original culture.
+            setLanguage.Invoke(null, ["zh-CN", null]);
+            setLanguage.Invoke(null, ["en-US", null]);
+            setLanguage.Invoke(null, ["auto", null]);
+            Assert.Equal(expected, ((CultureInfo)effective.GetValue(null)!).Name);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+            CultureInfo.DefaultThreadCurrentUICulture = previousDefault;
+            context.Unload();
         }
     }
 

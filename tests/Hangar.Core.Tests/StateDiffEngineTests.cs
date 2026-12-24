@@ -109,6 +109,67 @@ public sealed class StateDiffEngineTests
         Assert.Equal("my-tool", Assert.Single(plan.UnmanagedPackages).PackageId);
     }
 
+    [Theory]
+    [InlineData("extras")]
+    [InlineData("github")]
+    public void CompanionOfAScoopAppThatMovedBucketsIsNeitherPrunedNorExported(string companionSource)
+    {
+        var snapshot = Snapshot(
+            Package(PackageProviderKind.Scoop, "jq", "main"),
+            Package(PackageProviderKind.Portable, "scoop-jq", companionSource));
+
+        Assert.Empty(MachineStateDiffEngine.GetLocalOnlyPackages(snapshot));
+        var plan = _diffEngine.ComputeDiff(MachineStateDiffEngine.ExportFromSnapshot(snapshot, Prune), snapshot);
+        Assert.Empty(plan.Actions);
+        Assert.Empty(plan.UnmanagedPackages);
+    }
+
+    [Fact]
+    public void ScoopAppRecordedInTwoBucketsIsRemovedOnceAndNeverWhenDeclared()
+    {
+        // Uninstalling a Scoop app removes its rows in every bucket.
+        var snapshot = Snapshot(
+            Package(PackageProviderKind.Scoop, "jq", "main"),
+            Package(PackageProviderKind.Scoop, "jq", "extras"));
+
+        Assert.Single(_diffEngine.ComputeDiff(new HangarManifest { Settings = Prune }, snapshot).Actions);
+        Assert.Empty(_diffEngine.ComputeDiff(
+            new HangarManifest { Settings = Prune, Scoop = [new ScoopManifestPackage { Name = "JQ", Bucket = "main" }] },
+            snapshot).Actions);
+    }
+
+    [Theory]
+    [InlineData(@"ARP\Machine\X64\7-Zip")]
+    [InlineData(@"MSIX\7zip_1.0_x64")]
+    public void NoWinGetProgramIsPrunedWhileADeclaredSystemIdMatchesNothing(string declaredId)
+    {
+        var snapshot = Snapshot(
+            Package(PackageProviderKind.WinGet, "7zip.7zip", "winget"),
+            Package(PackageProviderKind.Scoop, "unwanted", "main"));
+        var manifest = new HangarManifest { Settings = Prune, WinGet = [new WinGetManifestPackage { Id = declaredId }] };
+
+        var plan = _diffEngine.ComputeDiff(manifest, snapshot);
+
+        Assert.Equal("unwanted", Assert.Single(plan.Actions, a => a.Kind == RehydrationActionKind.Remove).PackageId);
+        string warning = Assert.Single(plan.Warnings);
+        Assert.Contains(declaredId, warning, StringComparison.Ordinal);
+        Assert.Contains("hangar list", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MatchedSystemIdDoesNotStopPruning()
+    {
+        var snapshot = Snapshot(
+            Package(PackageProviderKind.WinGet, @"ARP\Machine\X64\Driver", "winget"),
+            Package(PackageProviderKind.WinGet, "Git.Git", "winget"));
+        var manifest = new HangarManifest { Settings = Prune, WinGet = [new WinGetManifestPackage { Id = @"ARP\Machine\X64\Driver" }] };
+
+        var plan = _diffEngine.ComputeDiff(manifest, snapshot);
+
+        Assert.Equal("Git.Git", Assert.Single(plan.Actions).PackageId);
+        Assert.Empty(plan.Warnings);
+    }
+
     private static MachineStateSnapshot Snapshot(params InstalledPackageRecord[] packages) => new(
         packages,
         new Dictionary<string, IReadOnlyList<ShimRegistrationRecord>>(),

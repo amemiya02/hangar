@@ -4,6 +4,7 @@
     <TargetFramework>$(HangarTargetFramework)</TargetFramework>
     <RootNamespace>Hangar.Cli</RootNamespace>
     <AssemblyName>hangar</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\Hangar.App\Assets\Hangar.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);CA2000</NoWarn>
   </PropertyGroup>

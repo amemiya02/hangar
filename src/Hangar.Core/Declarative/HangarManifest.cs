@@ -17,6 +17,13 @@ public sealed record HangarManifest
 
     /// <summary>Keys found while parsing that this version does not understand and therefore ignored. Not serialized.</summary>
     public IReadOnlyList<string> UnknownKeys { get; init; } = [];
+
+    public bool Declares(PackageProviderKind provider) => provider switch
+    {
+        PackageProviderKind.WinGet => WinGet.Count > 0,
+        PackageProviderKind.Scoop => Scoop.Count > 0,
+        _ => Portable.Count > 0
+    };
 }
 
 public sealed record HangarManifestSettings

@@ -21,7 +21,9 @@ public static class HangarLocalizer
         new("Hangar.Core.Localization.Strings", typeof(HangarLocalizer).Assembly);
 
     private static readonly object SyncLock = new();
-    private static readonly CultureInfo InitialSystemCulture = CultureInfo.InstalledUICulture;
+
+    // The user's display language, read before SetLanguage replaces it. InstalledUICulture is the language of the Windows setup.
+    private static readonly CultureInfo InitialSystemCulture = CultureInfo.CurrentUICulture;
 
     private static string _languagePreference = AutoLanguage;
     private static CultureInfo _effectiveCulture = ResolveCulture(AutoLanguage, InitialSystemCulture);

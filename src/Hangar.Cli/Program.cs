@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -29,6 +30,8 @@ var langOption = new Option<string?>("--lang")
     Recursive = true
 };
 var rootCommand = new RootCommand(HangarLocalizer.Get("Cli.RootDescription"));
+string[] providerNames = ["winget", "scoop", "portable", "github", "gitlab"];
+string[] matchModeNames = ["heuristic", "regex", "glob"];
 rootCommand.Add(rootOption);
 rootCommand.Add(langOption);
 
@@ -36,6 +39,7 @@ rootCommand.Add(langOption);
 {
     var queryArg = new Argument<string>("query") { Description = "Search query string." };
     var providerOpt = new Option<string?>("--provider", "-p") { Description = "Filter provider: winget | scoop | portable." };
+    RestrictTo(providerOpt, providerNames);
     var limitOpt = new Option<int>("--limit") { Description = "Max results per provider.", DefaultValueFactory = _ => 20 };
 
     var cmd = new Command("search", "Search packages across WinGet (COM), Scoop (JSON), and GitHub Releases.")
@@ -50,9 +54,10 @@ rootCommand.Add(langOption);
         var providerFilter = ParseOptionalProvider(parseResult.GetValue(providerOpt));
         int limit = parseResult.GetValue(limitOpt);
 
-        var rawResults = await orchestrator.SearchAllAsync(query, providerFilter, limit, ct);
+        var search = await orchestrator.SearchAllDetailedAsync(query, providerFilter, limit, ct);
+        WarnAboutFailures(search.Failures);
         var trackedInstalled = await sp.GetRequiredService<HangarRepository>().GetInstalledPackagesAsync(providerFilter, ct);
-        var results = PackageOrchestrator.EnrichSearchResultsWithInstalledState(rawResults, trackedInstalled);
+        var results = PackageOrchestrator.EnrichSearchResultsWithInstalledState(search.Items, trackedInstalled);
         if (results.Count == 0)
         {
             Console.WriteLine(HangarLocalizer.Get("Cli.SearchNoMatches"));
@@ -75,6 +80,7 @@ rootCommand.Add(langOption);
 // 2. list
 {
     var providerOpt = new Option<string?>("--provider", "-p") { Description = "Filter provider: winget | scoop | portable." };
+    RestrictTo(providerOpt, providerNames);
     var jsonOpt = new Option<bool>("--json") { Description = "Emit structured JSON output." };
     var dbOnlyOpt = new Option<bool>("--db-only") { Description = "Read only Hangar SQLite state without querying external live providers." };
 
@@ -88,9 +94,17 @@ rootCommand.Add(langOption);
         var providerFilter = ParseOptionalProvider(parseResult.GetValue(providerOpt));
         bool dbOnly = parseResult.GetValue(dbOnlyOpt);
 
-        IReadOnlyList<InstalledPackageRecord> items = dbOnly
-            ? await sp.GetRequiredService<HangarRepository>().GetInstalledPackagesAsync(providerFilter, ct)
-            : await sp.GetRequiredService<PackageOrchestrator>().GetAllInstalledAsync(providerFilter, ct);
+        IReadOnlyList<InstalledPackageRecord> items;
+        if (dbOnly)
+        {
+            items = await sp.GetRequiredService<HangarRepository>().GetInstalledPackagesAsync(providerFilter, ct);
+        }
+        else
+        {
+            var installed = await sp.GetRequiredService<PackageOrchestrator>().GetAllInstalledDetailedAsync(providerFilter, ct);
+            WarnAboutFailures(installed.Failures);
+            items = installed.Items;
+        }
 
         if (parseResult.GetValue(jsonOpt))
         {
@@ -113,17 +127,30 @@ rootCommand.Add(langOption);
 // 3. updates
 {
     var providerOpt = new Option<string?>("--provider", "-p") { Description = "Filter provider: winget | scoop | portable." };
+    RestrictTo(providerOpt, providerNames);
     var jsonOpt = new Option<bool>("--json") { Description = "Emit structured JSON output." };
+    var syncOpt = new Option<bool>("--sync-buckets") { Description = "Update the local Scoop buckets with git pull before checking." };
 
     var cmd = new Command("updates", "Check available updates across WinGet COM, Scoop buckets, and ETag-cached GitHub/GitLab releases.")
     {
-        providerOpt, jsonOpt
+        providerOpt, jsonOpt, syncOpt
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
         await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
-        var updates = await orchestrator.CheckAllUpdatesAsync(ParseOptionalProvider(parseResult.GetValue(providerOpt)), ct);
+        if (parseResult.GetValue(syncOpt))
+        {
+            var buckets = await sp.GetRequiredService<ScoopPackageProvider>().SyncBucketsViaGitAsync(ct);
+            foreach (string bucket in buckets.Where(b => !b.Value).Select(b => b.Key))
+            {
+                Warn(HangarLocalizer.Format("Cli.BucketNotSynced", bucket));
+            }
+        }
+
+        var check = await orchestrator.CheckAllUpdatesDetailedAsync(ParseOptionalProvider(parseResult.GetValue(providerOpt)), ct);
+        var updates = check.Items;
+        WarnAboutFailures(check.Failures);
 
         if (parseResult.GetValue(jsonOpt))
         {
@@ -133,7 +160,7 @@ rootCommand.Add(langOption);
 
         if (updates.Count == 0)
         {
-            Console.WriteLine(HangarLocalizer.Get("Cli.UpdatesAllUpToDate"));
+            Console.WriteLine(HangarLocalizer.Get(check.Failures.Count == 0 ? "Cli.UpdatesAllUpToDate" : "Cli.UpdatesIncomplete"));
             return 0;
         }
 
@@ -163,25 +190,26 @@ rootCommand.Add(langOption);
     var defenderOpt = new Option<bool>("--defender") { Description = "Run local Windows Defender MpCmdRun on-demand scan." };
     var reqCsOpt = new Option<bool>("--require-checksum") { Description = "Abort if no SHA-256 checksum asset is found." };
     var confirmMotwOpt = new Option<bool>("--confirm-motw") { Description = "Confirm removal of Mark of the Web (Zone.Identifier ADS) after verification passes." };
+    var scopeOpt = new Option<string?>("--scope") { Description = "WinGet install scope: user | machine (defaults to user)." };
+    RestrictTo(providerOpt, providerNames);
+    RestrictTo(matchModeOpt, matchModeNames);
+    RestrictTo(scopeOpt, ["user", "machine"]);
+    RequireShimSpecs(shimOpt);
 
     var cmd = new Command("install", "Install a WinGet, Scoop, or Portable (GitHub/GitLab/archive) package.")
     {
-        idArg, providerOpt, sourceOpt, versionOpt, repoOpt, matchOpt, matchModeOpt, shimOpt, persistOpt, defenderOpt, reqCsOpt, confirmMotwOpt
+        idArg, providerOpt, sourceOpt, versionOpt, repoOpt, matchOpt, matchModeOpt, shimOpt, persistOpt, defenderOpt, reqCsOpt, confirmMotwOpt, scopeOpt
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
         await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
+        DateTime startedUtc = DateTime.UtcNow;
 
         var provider = EnumDatabaseConversions.ParseProviderKind(parseResult.GetValue(providerOpt)!);
         var shims = ParseShimSpecs(parseResult.GetValue(shimOpt) ?? []);
         var persist = parseResult.GetValue(persistOpt) ?? [];
         string? matchRule = parseResult.GetValue(matchOpt);
-        var matchMode = string.IsNullOrWhiteSpace(matchRule)
-            ? AssetMatchMode.Heuristic
-            : EnumDatabaseConversions.ParseAssetMatchMode(parseResult.GetValue(matchModeOpt));
-
-        var progress = new Progress<OperationProgress>(p => Console.WriteLine($"[{p.Stage}] {p.Message}"));
 
         var result = await orchestrator.InstallAsync(provider, new PackageInstallRequest
         {
@@ -190,15 +218,21 @@ rootCommand.Add(langOption);
             Version = parseResult.GetValue(versionOpt),
             RepoUrl = parseResult.GetValue(repoOpt),
             AssetMatchRule = matchRule,
-            AssetMatchMode = matchRule is not null && matchMode == AssetMatchMode.Heuristic ? AssetMatchMode.Regex : matchMode,
+            AssetMatchMode = PortableSpecParser.ResolveMatchMode(matchRule, EnumDatabaseConversions.ParseAssetMatchMode(parseResult.GetValue(matchModeOpt))),
+            Scope = EnumDatabaseConversions.ParseInstallScope(parseResult.GetValue(scopeOpt)),
             Shims = shims,
             PersistPaths = persist,
             RunDefenderScan = parseResult.GetValue(defenderOpt),
             RequireChecksumVerification = parseResult.GetValue(reqCsOpt),
             ConfirmedMotwRemoval = parseResult.GetValue(confirmMotwOpt)
-        }, progress, ct);
+        }, new ConsoleProgress(Console.Out), ct);
 
         Console.WriteLine(result.Message ?? (result.Succeeded ? "Installed." : "Failed."));
+        if (result.Succeeded)
+        {
+            HintAboutPathForNewShims(sp.GetRequiredService<HangarPaths>(), startedUtc);
+        }
+
         return result.Succeeded ? 0 : 1;
     });
     rootCommand.Add(cmd);
@@ -206,30 +240,61 @@ rootCommand.Add(langOption);
 
 // 5. upgrade
 {
-    var idArg = new Argument<string>("id") { Description = "Package ID to upgrade." };
-    var providerOpt = new Option<string>("--provider", "-p") { Description = "Provider: winget | scoop | portable.", DefaultValueFactory = _ => "portable" };
+    var idArg = new Argument<string?>("id") { Description = "Package ID to upgrade.", Arity = ArgumentArity.ZeroOrOne };
+    var allOpt = new Option<bool>("--all") { Description = "Upgrade every package that has an update, except pinned ones." };
+    var providerOpt = new Option<string?>("--provider", "-p") { Description = "Provider: winget | scoop | portable (defaults to portable, or to every provider with --all)." };
     var versionOpt = new Option<string?>("--version", "-v") { Description = "Optional target version." };
     var forceCloseOpt = new Option<bool>("--force-close") { Description = "Close locking processes detected by Windows Restart Manager." };
     var confirmMotwOpt = new Option<bool>("--confirm-motw") { Description = "Confirm MOTW ADS removal after verification passes." };
+    var defenderOpt = new Option<bool>("--defender") { Description = "Run local Windows Defender MpCmdRun on-demand scan." };
+    var reqCsOpt = new Option<bool>("--require-checksum") { Description = "Abort if no SHA-256 checksum asset is found." };
+    RestrictTo(providerOpt, providerNames);
 
-    var cmd = new Command("upgrade", "Upgrade an installed package atomically.")
+    var cmd = new Command("upgrade", "Upgrade one installed package, or all of them, atomically.")
     {
-        idArg, providerOpt, versionOpt, forceCloseOpt, confirmMotwOpt
+        idArg, allOpt, providerOpt, versionOpt, forceCloseOpt, confirmMotwOpt, defenderOpt, reqCsOpt
     };
+    cmd.Validators.Add(result =>
+    {
+        bool all = result.GetValue(allOpt);
+        if (all != string.IsNullOrWhiteSpace(result.GetValue(idArg)) || (all && result.GetValue(versionOpt) is not null))
+        {
+            result.AddError(HangarLocalizer.Get("Cli.UpgradeUsage"));
+        }
+    });
     cmd.SetAction(async (parseResult, ct) =>
     {
         await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
-        var provider = EnumDatabaseConversions.ParseProviderKind(parseResult.GetValue(providerOpt)!);
-
-        var progress = new Progress<OperationProgress>(p => Console.WriteLine($"[{p.Stage}] {p.Message}"));
-        var result = await orchestrator.UpgradeAsync(provider, new PackageUpgradeRequest
+        var provider = ParseOptionalProvider(parseResult.GetValue(providerOpt));
+        var progress = new ConsoleProgress(Console.Out);
+        var request = new PackageUpgradeRequest
         {
-            PackageId = parseResult.GetValue(idArg)!,
+            PackageId = parseResult.GetValue(idArg) ?? string.Empty,
             TargetVersion = parseResult.GetValue(versionOpt),
             ForceCloseLockingProcesses = parseResult.GetValue(forceCloseOpt),
+            RunDefenderScan = parseResult.GetValue(defenderOpt),
+            RequireChecksumVerification = parseResult.GetValue(reqCsOpt),
             ConfirmedMotwRemoval = parseResult.GetValue(confirmMotwOpt)
-        }, progress, ct);
+        };
+
+        if (parseResult.GetValue(allOpt))
+        {
+            var check = await orchestrator.CheckAllUpdatesDetailedAsync(provider, ct);
+            WarnAboutFailures(check.Failures);
+            if (check.Items.Any(u => u.Provider == PackageProviderKind.WinGet && !u.IsPinned) && !PrivilegeService.IsCurrentProcessElevated())
+            {
+                Warn(HangarLocalizer.Get("Cli.UpgradeAllNotElevated"));
+            }
+
+            var summary = await BatchUpgrade.RunAsync(orchestrator, check.Items, request, Console.Out, progress, ct);
+
+            // A machine without WinGet has nothing to upgrade there, but any other failed check may hide an update.
+            bool checkedAll = check.Failures.All(f => check.UnavailableProviders.Contains(f.Provider));
+            return summary.NotCompleted == 0 && checkedAll ? 0 : 1;
+        }
+
+        var result = await orchestrator.UpgradeAsync(provider ?? PackageProviderKind.Portable, request, progress, ct);
 
         Console.WriteLine(result.Message ?? (result.Succeeded ? "Upgraded." : "Failed."));
         return result.Succeeded ? 0 : 1;
@@ -241,16 +306,21 @@ rootCommand.Add(langOption);
 {
     var appArg = new Argument<string>("app-id") { Description = "Portable app ID." };
     var verArg = new Argument<string>("version") { Description = "Retained version to activate." };
+    var forceCloseOpt = new Option<bool>("--force-close") { Description = "Close locking processes detected by Windows Restart Manager." };
 
     var cmd = new Command("rollback", "Instantly re-point a portable app's current NTFS Junction to a previously retained version.")
     {
-        appArg, verArg
+        appArg, verArg, forceCloseOpt
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
         await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var runtime = sp.GetRequiredService<PortableRuntimeService>();
-        var result = await runtime.RollbackAsync(parseResult.GetValue(appArg)!, parseResult.GetValue(verArg)!, cancellationToken: ct);
+        var result = await runtime.RollbackAsync(
+            parseResult.GetValue(appArg)!,
+            parseResult.GetValue(verArg)!,
+            forceCloseLockingProcesses: parseResult.GetValue(forceCloseOpt),
+            cancellationToken: ct);
         Console.WriteLine(result.Message);
         return result.Succeeded ? 0 : 1;
     });
@@ -263,6 +333,7 @@ rootCommand.Add(langOption);
     var providerOpt = new Option<string>("--provider", "-p") { Description = "Provider: winget | scoop | portable.", DefaultValueFactory = _ => "portable" };
     var sourceOpt = new Option<string?>("--source", "-s") { Description = "Optional provider source." };
     var purgeOpt = new Option<bool>("--purge-persist") { Description = "Also delete persisted user data in persist\\<app-id>." };
+    RestrictTo(providerOpt, providerNames);
 
     var cmd = new Command("uninstall", "Uninstall a package safely (preserves persist data unless --purge-persist is passed).")
     {
@@ -298,11 +369,12 @@ rootCommand.Add(langOption);
     {
         await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var orchestrator = sp.GetRequiredService<PackageOrchestrator>();
-        var manifest = await orchestrator.ExportManifestAsync(
-            includeLiveExternalProviders: !parseResult.GetValue(dbOnlyOpt),
-            cancellationToken: ct);
-
         string? outPath = parseResult.GetValue(outOpt);
+        var export = await orchestrator.ExportManifestDetailedAsync(
+            includeLiveExternalProviders: !parseResult.GetValue(dbOnlyOpt),
+            replacedManifest: await ReadReplacedManifestAsync(outPath, ct),
+            cancellationToken: ct);
+        var manifest = export.Manifest;
         if (!string.IsNullOrWhiteSpace(outPath))
         {
             await HangarTomlSerializer.WriteFileAsync(outPath, manifest, ct);
@@ -311,6 +383,17 @@ rootCommand.Add(langOption);
         else
         {
             Console.Write(HangarTomlSerializer.Serialize(manifest));
+        }
+
+        WarnAboutFailures(export.Failures);
+        if (export.LocalOnlyPackages.Count > 0)
+        {
+            Warn(HangarLocalizer.Format("Cli.ExportLocalOnly", string.Join(", ", export.LocalOnlyPackages.Select(p => p.PackageId))));
+        }
+
+        if (manifest.WinGet.Count > 0)
+        {
+            Console.Error.WriteLine(HangarLocalizer.Get("Cli.ExportOverrideArgs"));
         }
 
         return 0;
@@ -332,7 +415,16 @@ rootCommand.Add(langOption);
         await using var sp = await InitAsync(parseResult.GetValue(rootOption), parseResult.GetValue(langOption), ct);
         var manifest = await HangarTomlSerializer.ParseFileAsync(parseResult.GetValue(fileArg)!, ct);
         var engine = sp.GetRequiredService<RehydrationEngine>();
+        if (manifest.UnknownKeys.Count > 0)
+        {
+            Warn(HangarLocalizer.Format("Cli.ManifestUnknownKeys", string.Join(", ", manifest.UnknownKeys)));
+        }
+
         var plan = await engine.PlanAsync(manifest, includeLiveExternalProviders: !parseResult.GetValue(dbOnlyOpt), ct);
+        foreach (string warning in plan.Warnings)
+        {
+            Warn(warning);
+        }
 
         if (!plan.HasChanges)
         {
@@ -368,16 +460,18 @@ rootCommand.Add(langOption);
         var manifest = await HangarTomlSerializer.ParseFileAsync(parseResult.GetValue(fileArg)!, ct);
         var engine = sp.GetRequiredService<RehydrationEngine>();
 
-        var progress = new Progress<RehydrationProgress>(p =>
-            Console.WriteLine($"[{p.CompletedCount}/{p.TotalCount}] {p.CurrentItem}: {p.StatusMessage}"));
-
         var summary = await engine.ApplyAsync(
             manifest,
             confirmedMotwRemoval: parseResult.GetValue(confirmMotwOpt),
             includeLiveExternalProviders: !parseResult.GetValue(dbOnlyOpt),
             maxRetries: parseResult.GetValue(retriesOpt),
-            progress: progress,
+            progress: new ConsoleProgress(Console.Out),
             cancellationToken: ct);
+
+        foreach (string warning in summary.Plan.Warnings)
+        {
+            Warn(warning);
+        }
 
         Console.WriteLine(HangarLocalizer.Format("Cli.ApplyComplete", summary.TotalDuration.TotalSeconds, summary.SucceededCount, summary.FailedCount));
         foreach (var fail in summary.Results.Where(r => !r.Succeeded))
@@ -396,10 +490,13 @@ rootCommand.Add(langOption);
     var tagOpt = new Option<string?>("--tag") { Description = "Specific release tag (defaults to latest)." };
     var matchOpt = new Option<string?>("--match") { Description = "Test custom regex/glob override." };
     var modeOpt = new Option<string>("--match-mode") { Description = "heuristic | regex | glob.", DefaultValueFactory = _ => "heuristic" };
+    var sourceOpt = new Option<string?>("--source", "-s") { Description = "github | gitlab (needed for self-hosted GitLab)." };
+    RestrictTo(modeOpt, matchModeNames);
+    RestrictTo(sourceOpt, ["github", "gitlab"]);
 
     var cmd = new Command("inspect-release", "Inspect a GitHub/GitLab release and show Heuristic Asset Scorer rankings.")
     {
-        repoArg, tagOpt, matchOpt, modeOpt
+        repoArg, tagOpt, matchOpt, modeOpt, sourceOpt
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
@@ -410,14 +507,12 @@ rootCommand.Add(langOption);
         string repo = parseResult.GetValue(repoArg)!;
         string? tag = parseResult.GetValue(tagOpt);
         var release = string.IsNullOrWhiteSpace(tag)
-            ? await portable.GetLatestReleaseAsync(repo, cancellationToken: ct)
-            : await portable.GetReleaseByTagAsync(repo, tag, ct);
+            ? await portable.GetLatestReleaseAsync(repo, parseResult.GetValue(sourceOpt), cancellationToken: ct)
+            : await portable.GetReleaseByTagAsync(repo, tag, parseResult.GetValue(sourceOpt), ct);
 
         Console.WriteLine($"Release: {release.Repository} {release.TagName} (cached304={release.FromNotModifiedCache})");
         string? rule = parseResult.GetValue(matchOpt);
-        var mode = string.IsNullOrWhiteSpace(rule)
-            ? AssetMatchMode.Heuristic
-            : EnumDatabaseConversions.ParseAssetMatchMode(parseResult.GetValue(modeOpt));
+        var mode = PortableSpecParser.ResolveMatchMode(rule, EnumDatabaseConversions.ParseAssetMatchMode(parseResult.GetValue(modeOpt)));
 
         var scored = scorer.ScoreAssets(release.Assets, EnumDatabaseConversions.GetHostArchitecture(), rule, mode);
         foreach (var s in scored)
@@ -488,13 +583,31 @@ rootCommand.Add(langOption);
     var tokenCmd = new Command("token", "Manage GitHub/GitLab personal access tokens securely in Windows Credential Manager.");
 
     var providerArg = new Argument<string>("provider") { Description = "github | gitlab | <hostname>." };
-    var valueOpt = new Option<string>("--value") { Description = "Personal access token value.", Required = true };
+    var valueOpt = new Option<string?>("--value") { Description = "Personal access token value. Without it the token is read from piped input or typed at a prompt, which keeps it out of the shell history." };
     var setCmd = new Command("set", "Store a token in Windows Credential Manager.") { providerArg, valueOpt };
     setCmd.SetAction(parseResult =>
     {
         var vault = new CredentialVaultService();
         string target = CredentialVaultService.GetTargetNameForProvider(parseResult.GetValue(providerArg)!);
-        vault.StoreSecret(target, parseResult.GetValue(valueOpt)!);
+        string? token = parseResult.GetValue(valueOpt);
+        if (token is null && Console.IsInputRedirected)
+        {
+            token = SecretInput.ReadPiped(Console.In);
+        }
+        else if (token is null)
+        {
+            Console.Error.Write(HangarLocalizer.Format("Cli.TokenPrompt", target));
+            token = SecretInput.ReadTyped(() => Console.ReadKey(intercept: true));
+            Console.Error.WriteLine();
+        }
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            Console.Error.WriteLine(HangarLocalizer.Get("Cli.TokenEmpty"));
+            return 1;
+        }
+
+        vault.StoreSecret(target, token);
         Console.WriteLine(HangarLocalizer.Format("Cli.TokenStored", target));
         return 0;
     });
@@ -583,6 +696,7 @@ rootCommand.Add(langOption);
         }
 
         Console.WriteLine(HangarLocalizer.Format("Cli.DoctorScoop", string.Join(", ", scoopReader.GetBucketNames())));
+        Console.WriteLine(HangarLocalizer.Format("Cli.DoctorShimsPath", paths.ShimsDirectory, DescribeShimsPath(paths)));
         return 0;
     });
     rootCommand.Add(cmd);
@@ -592,10 +706,10 @@ rootCommand.Add(langOption);
 {
     var checkOnlyOpt = new Option<bool>("--check") { Description = "Only check if a newer Hangar release is available without installing." };
     var repoOpt = new Option<string>("--repo") { Description = "GitHub repository for Hangar releases.", DefaultValueFactory = _ => SelfUpdateService.DefaultRepository };
-    var relaunchOpt = new Option<string?>("--relaunch") { Description = "Optional executable path to relaunch after update completes." };
-    var reqCsOpt = new Option<bool>("--require-checksum") { Description = "Require SHA256SUMS checksum verification." };
+    var relaunchOpt = new Option<string?>("--relaunch") { Description = "Executable to start after the update. Without it nothing is started." };
+    var reqCsOpt = new Option<bool>("--require-checksum") { Description = "Require a matching SHA256SUMS entry even when the digest from the release API matches." };
 
-    var cmd = new Command("self-update", "Check GitHub Releases for a newer Hangar version and apply an automatic self-update with restart.")
+    var cmd = new Command("self-update", "Check GitHub Releases for a newer Hangar version, verify it, and replace the installed files after this command has exited.")
     {
         checkOnlyOpt, repoOpt, relaunchOpt, reqCsOpt
     };
@@ -626,12 +740,11 @@ rootCommand.Add(langOption);
             return 0;
         }
 
-        var progress = new Progress<OperationProgress>(p => Console.WriteLine($"[{p.Stage}] {p.Message}"));
         var prep = await updater.DownloadStageAndLaunchUpdaterAsync(
             check,
             relaunchExecutableOverride: parseResult.GetValue(relaunchOpt),
             requireChecksum: parseResult.GetValue(reqCsOpt),
-            progress: progress,
+            progress: new ConsoleProgress(Console.Out),
             cancellationToken: ct);
 
         Console.WriteLine(prep.Message);
@@ -659,6 +772,8 @@ rootCommand.Add(langOption);
             sourceStagingDir: parseResult.GetValue(sourceOpt)!,
             targetInstallDir: parseResult.GetValue(targetOpt)!,
             relaunchExecutablePath: parseResult.GetValue(relaunchOpt),
+            hangarRoot: parseResult.GetValue(rootOption),
+            explicitLanguage: parseResult.GetValue(langOption),
             cancellationToken: ct);
     });
     rootCommand.Add(cmd);
@@ -751,10 +866,14 @@ rootCommand.Add(langOption);
     var idOpt = new Option<string?>("--id") { Description = "Optional portable app ID (defaults to folder name)." };
     var verOpt = new Option<string?>("--version", "-v") { Description = "Optional current version override (auto-detected from .exe PE version by default)." };
     var shimOpt = new Option<string[]>("--shim") { Description = "Optional shim(s) as name=relativePath.exe or name=relativePath.exe:gui.", AllowMultipleArgumentsPerToken = true };
+    var sourceOpt = new Option<string?>("--source", "-s") { Description = "github | gitlab | direct (needed for self-hosted GitLab)." };
+    var persistOpt = new Option<string[]>("--persist") { Description = "Relative path(s) that an in-place upgrade must keep as they are.", AllowMultipleArgumentsPerToken = true };
+    RestrictTo(sourceOpt, ["github", "gitlab", "direct"]);
+    RequireShimSpecs(shimOpt);
 
     var cmd = new Command("adopt", "Adopt an existing local portable folder into Hangar for unified tracking and in-place updates.")
     {
-        folderArg, repoOpt, idOpt, verOpt, shimOpt
+        folderArg, repoOpt, idOpt, verOpt, shimOpt, sourceOpt, persistOpt
     };
     cmd.SetAction(async (parseResult, ct) =>
     {
@@ -764,9 +883,11 @@ rootCommand.Add(langOption);
         {
             FolderPath = parseResult.GetValue(folderArg)!,
             RepoUrl = parseResult.GetValue(repoOpt),
+            Source = parseResult.GetValue(sourceOpt),
             AppId = parseResult.GetValue(idOpt),
             Version = parseResult.GetValue(verOpt),
-            Shims = ParseShimSpecs(parseResult.GetValue(shimOpt) ?? [])
+            Shims = ParseShimSpecs(parseResult.GetValue(shimOpt) ?? []),
+            PersistPaths = parseResult.GetValue(persistOpt) ?? []
         }, ct);
 
         Console.WriteLine(res.Message);
@@ -819,7 +940,23 @@ rootCommand.Add(langOption);
     rootCommand.Add(cmd);
 }
 
-return await rootCommand.Parse(args).InvokeAsync();
+try
+{
+    return await rootCommand.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+}
+catch (Exception ex)
+{
+    // An HttpClient timeout is also an OperationCanceledException, but nobody cancelled anything.
+    bool cancelled = ex is OperationCanceledException { InnerException: not TimeoutException };
+    string message = string.Join(' ', ex.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    Console.Error.WriteLine(cancelled ? HangarLocalizer.Get("Cli.Cancelled") : HangarLocalizer.Format("Cli.Error", message));
+    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HANGAR_DEBUG")))
+    {
+        Console.Error.WriteLine(ex);
+    }
+
+    return cancelled ? 130 : 1;
+}
 
 static async Task<ServiceProvider> InitAsync(string? rootDir, string? langOverride, CancellationToken ct)
 {
@@ -839,8 +976,87 @@ static async Task<ServiceProvider> InitAsync(string? rootDir, string? langOverri
         HangarLocalizer.SettingsLanguageKey,
         ct);
     HangarLocalizer.InitializeFromEnvironmentAndSetting(langOverride, persistedLang);
+
+    foreach (string setting in sp.GetRequiredService<NetworkOptions>().IgnoredSettings)
+    {
+        Warn(HangarLocalizer.Format("Cli.NetworkSettingIgnored", setting));
+    }
+
     return sp;
 }
+
+static void Warn(string message) => Console.Error.WriteLine(HangarLocalizer.Format("Cli.Warning", message));
+
+static void WarnAboutFailures(IEnumerable<ProviderFailure> failures)
+{
+    foreach (var failure in failures)
+    {
+        Warn(failure.PackageId is null
+            ? $"{failure.Provider}: {failure.Message}"
+            : $"{failure.Provider}:{failure.PackageId}: {failure.Message}");
+    }
+}
+
+static async Task<HangarManifest?> ReadReplacedManifestAsync(string? path, CancellationToken ct)
+{
+    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+    {
+        return null;
+    }
+
+    try
+    {
+        return await HangarTomlSerializer.ParseFileAsync(path, ct);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        // WriteFileAsync refuses to overwrite an unreadable manifest and says so.
+        return null;
+    }
+}
+
+static bool IsDefaultRoot(HangarPaths paths) =>
+    UserPathManager.IsShimsDirectoryInPath(UserPathManager.CanonicalShimsToken, paths.ShimsDirectory);
+
+static string DescribeShimsPath(HangarPaths paths) => HangarLocalizer.Get(UserPathManager.GetShimsPathState(paths.ShimsDirectory) switch
+{
+    ShimsPathState.Active => "Cli.ShimsPathActive",
+    ShimsPathState.NeedsNewTerminal => "Cli.ShimsPathNeedsNewTerminal",
+
+    // 'hangar path ensure' only ever adds the default folder.
+    _ => IsDefaultRoot(paths) ? "Cli.ShimsPathMissing" : "Cli.ShimsPathMissingCustomRoot"
+});
+
+static void HintAboutPathForNewShims(HangarPaths paths, DateTime sinceUtc)
+{
+    if (UserPathManager.GetShimsPathState(paths.ShimsDirectory) != ShimsPathState.Active &&
+        Directory.EnumerateFiles(paths.ShimsDirectory, "*.shim").Any(f => File.GetLastWriteTimeUtc(f) >= sinceUtc))
+    {
+        Console.Error.WriteLine(HangarLocalizer.Format("Cli.ShimsPathHint", paths.ShimsDirectory, DescribeShimsPath(paths)));
+    }
+}
+
+static void RestrictTo(Option option, string[] allowed) => option.Validators.Add(result =>
+{
+    foreach (Token token in result.Tokens)
+    {
+        if (!string.IsNullOrWhiteSpace(token.Value) && !allowed.Contains(token.Value.Trim(), StringComparer.OrdinalIgnoreCase))
+        {
+            result.AddError(HangarLocalizer.Format("Cli.InvalidOptionValue", token.Value, option.Name, string.Join(" | ", allowed)));
+        }
+    }
+});
+
+static void RequireShimSpecs(Option<string[]> option) => option.Validators.Add(result =>
+{
+    foreach (Token token in result.Tokens)
+    {
+        if (!PortableSpecParser.TryParseShim(token.Value, out _))
+        {
+            result.AddError(HangarLocalizer.Format("Cli.InvalidShim", token.Value));
+        }
+    }
+});
 
 static string? PreParseLangArg(string[] cliArgs)
 {
@@ -858,35 +1074,9 @@ static string? PreParseLangArg(string[] cliArgs)
 static PackageProviderKind? ParseOptionalProvider(string? value) =>
     string.IsNullOrWhiteSpace(value) ? null : EnumDatabaseConversions.ParseProviderKind(value);
 
-static List<ShimDefinition> ParseShimSpecs(string[] specs)
-{
-    var list = new List<ShimDefinition>();
-    foreach (string spec in specs)
-    {
-        string[] parts = spec.Split('=', 2);
-        if (parts.Length != 2)
-        {
-            continue;
-        }
-
-        string name = parts[0].Trim();
-        string targetPart = parts[1].Trim();
-        var subsystem = ShimSubsystem.Cli;
-        if (targetPart.EndsWith(":gui", StringComparison.OrdinalIgnoreCase))
-        {
-            subsystem = ShimSubsystem.Gui;
-            targetPart = targetPart[..^4];
-        }
-        else if (targetPart.EndsWith(":cli", StringComparison.OrdinalIgnoreCase))
-        {
-            targetPart = targetPart[..^4];
-        }
-
-        list.Add(new ShimDefinition(name, targetPart, null, subsystem));
-    }
-
-    return list;
-}
+// The specs were checked by RequireShimSpecs while parsing.
+static List<ShimDefinition> ParseShimSpecs(string[] specs) =>
+    [.. specs.Select(spec => PortableSpecParser.TryParseShim(spec, out var shim) ? shim : throw new FormatException(spec))];
 
 static string Trunc(string s, int max) =>
     s.Length <= max ? s : s[..(max - 1)] + "…";

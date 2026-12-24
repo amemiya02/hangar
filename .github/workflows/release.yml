@@ -23,10 +23,12 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          $tag = if ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $tag = $env:TAG
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "'$tag' is not a release tag such as v0.2.0." }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          gh release view $tag --repo "${{ github.repository }}" 2>$null | Out-Null
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $tag already exists; skipping duplicate upload."
             "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -38,18 +40,46 @@ jobs:
         if: steps.check_release.outputs.exists != 'true'
         uses: actions/checkout@v4
 
+      - name: Check that the tag matches VersionPrefix
+        if: steps.check_release.outputs.exists != 'true'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.check_release.outputs.tag }}
+        run: |
+          $prefix = ([xml](Get-Content Directory.Build.props -Raw)).SelectSingleNode('//VersionPrefix').InnerText
+          if ($env:TAG -ne "v$prefix") { throw "Tag $env:TAG does not match VersionPrefix $prefix in Directory.Build.props." }
+
       - name: Setup .NET 10
         if: steps.check_release.outputs.exists != 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
 
-      - name: Package Hangar Release (x64)
+      - name: Build & Run Unit & Integration Tests
         if: steps.check_release.outputs.exists != 'true'
         shell: pwsh
         run: |
-          $ver = "${{ steps.check_release.outputs.tag }}".TrimStart('v')
-          ./scripts/package-release.ps1 -Version $ver -Arch x64
+          ./src/Hangar.Shim/scripts/build-shims.ps1 -Configuration Release -Arch x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build Hangar.sln -c Release -p:Platform=x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test Hangar.sln -c Release -p:Platform=x64 --no-build --filter "FullyQualifiedName!~WinGetComProviderTests"
+
+      - name: Package Hangar Release (x64)
+        if: steps.check_release.outputs.exists != 'true'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.check_release.outputs.tag }}
+        run: |
+          ./scripts/package-release.ps1 -Version $env:TAG.Substring(1) -Arch x64
+
+      - name: Smoke-run the packaged CLI
+        if: steps.check_release.outputs.exists != 'true'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.check_release.outputs.tag }}
+        run: |
+          & "artifacts/release/Hangar-$($env:TAG.Substring(1))-win-x64/hangar.exe" doctor --root (Join-Path $env:RUNNER_TEMP "hangar-smoke")
 
       - name: Create GitHub Release
         if: steps.check_release.outputs.exists != 'true'

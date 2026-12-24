@@ -23,10 +23,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "src\Ha
 if ($LASTEXITCODE -ne 0) { throw "Shim build failed." }
 
 Write-Host "=== 2/4 Building Hangar.App & Hangar.Cli (Release | $Arch) ==="
-dotnet build (Join-Path $repoRoot "src\Hangar.App\Hangar.App.csproj") -c Release -p:Platform=$Arch -p:RuntimeIdentifier=$rid
+dotnet build (Join-Path $repoRoot "src\Hangar.App\Hangar.App.csproj") -c Release -p:Platform=$Arch -p:RuntimeIdentifier=$rid -p:Version=$Version
 if ($LASTEXITCODE -ne 0) { throw "Hangar.App build failed." }
 
-dotnet build (Join-Path $repoRoot "src\Hangar.Cli\Hangar.Cli.csproj") -c Release -p:Platform=$Arch
+dotnet build (Join-Path $repoRoot "src\Hangar.Cli\Hangar.Cli.csproj") -c Release -p:Platform=$Arch -p:Version=$Version
 if ($LASTEXITCODE -ne 0) { throw "Hangar.Cli build failed." }
 
 Write-Host "=== 3/4 Assembling Unified Portable Distribution ($stageDir) ==="
@@ -46,6 +46,14 @@ foreach ($cliFile in @("hangar.exe", "hangar.dll", "hangar.deps.json", "hangar.r
     $srcFile = Join-Path $cliBin $cliFile
     if (Test-Path $srcFile) {
         Copy-Item -Path $srcFile -Destination $stageDir -Force
+    }
+}
+
+# Self-update compares this version with the release tag, so a wrong one would offer the same update forever.
+foreach ($binary in @("hangar.exe", "hangar.dll", "Hangar.App.exe", "Hangar.App.dll", "Hangar.Core.dll")) {
+    $productVersion = (Get-Item (Join-Path $stageDir $binary)).VersionInfo.ProductVersion
+    if (($productVersion -split '\+')[0] -ne $Version) {
+        throw "$binary has version '$productVersion' instead of '$Version'."
     }
 }
 
