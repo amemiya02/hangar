@@ -64,7 +64,9 @@ public sealed record PackageSearchResult(
     string? Publisher = null,
     string? InstalledVersion = null,
     bool IsInstalled = false,
-    bool HasUpdateAvailable = false)
+    bool HasUpdateAvailable = false,
+    string? InstalledPackageId = null,
+    string? InstalledSource = null)
 {
     public string InstalledBadgeText
     {
@@ -122,6 +124,9 @@ public sealed record PortableAdoptRequest
     public AssetMatchMode AssetMatchMode { get; init; } = AssetMatchMode.Heuristic;
     public IReadOnlyList<ShimDefinition> Shims { get; init; } = [];
     public IReadOnlyList<string> PersistPaths { get; init; } = [];
+
+    /// <summary>Adopts a folder that looks like a container of several apps.</summary>
+    public bool Force { get; init; }
 }
 
 public sealed record InstalledPackageRecord
@@ -276,4 +281,5 @@ public sealed record PackageOperationResult(
     string? Version = null,
     string? Message = null,
     bool DeferredSwap = false,
-    IReadOnlyList<string>? LockingProcesses = null);
+    IReadOnlyList<string>? LockingProcesses = null,
+    bool IsPermanentFailure = false);

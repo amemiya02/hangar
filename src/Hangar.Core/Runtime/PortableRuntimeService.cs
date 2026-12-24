@@ -23,6 +23,10 @@ public sealed record PortableInstallPayload
     public PackageArchitecture Architecture { get; init; } = EnumDatabaseConversions.GetHostArchitecture();
     public IReadOnlyList<ShimDefinition> Shims { get; init; } = [];
     public IReadOnlyList<string> PersistPaths { get; init; } = [];
+    public bool ReplacePersistPaths { get; init; }
+
+    /// <summary>The shims come from a package manifest, not from the user, so a conflict is a warning instead of an error.</summary>
+    public bool ShimsFromManifest { get; init; }
     public IReadOnlyList<ShortcutDefinition> Shortcuts { get; init; } = [];
     public AuthenticodeStatus AuthenticodeStatus { get; init; } = AuthenticodeStatus.NotApplicable;
     public string? AuthenticodePublisher { get; init; }

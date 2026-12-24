@@ -22,7 +22,8 @@ public sealed record SupplyChainVerificationResult(
     string? ChecksumAssetUsed,
     DefenderScanStatus DefenderStatus,
     bool MotwCleared,
-    string? FailureReason = null);
+    string? FailureReason = null,
+    IReadOnlyList<string>? Warnings = null);
 
 public sealed record BinaryInspectionResult(
     AuthenticodeStatus Status,
