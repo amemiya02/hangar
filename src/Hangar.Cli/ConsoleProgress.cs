@@ -26,7 +26,7 @@ public sealed class ConsoleProgress(TextWriter output) : IProgress<OperationProg
                 ? (long)(percentage / PercentStep)
                 : value.BytesReceived / BytesStep;
             bool isNewStage = !string.Equals(_stage, value.Stage, StringComparison.Ordinal);
-            if (!isNewStage && step is not null && step <= _lastStep)
+            if (!isNewStage && step is not null && step == _lastStep)
             {
                 return;
             }
