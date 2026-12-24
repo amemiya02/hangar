@@ -1,4 +1,5 @@
 using Hangar.Core.Declarative;
+using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
 using Hangar.Core.Persistence;
 
@@ -144,7 +145,7 @@ public sealed class PackageOrchestrator
             bool hasUpdate = !string.IsNullOrWhiteSpace(item.LatestVersion) &&
                              !string.Equals(item.LatestVersion, "direct", StringComparison.OrdinalIgnoreCase) &&
                              !string.Equals(matched.CurrentVersion, "unknown", StringComparison.OrdinalIgnoreCase) &&
-                             !MachineStateDiffEngine.VersionsEqual(matched.CurrentVersion, item.LatestVersion);
+                             ReleaseVersionComparer.IsUpdate(matched.CurrentVersion, item.LatestVersion);
 
             enriched.Add(item with
             {

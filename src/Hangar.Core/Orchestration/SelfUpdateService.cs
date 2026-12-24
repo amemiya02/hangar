@@ -116,9 +116,7 @@ public sealed class SelfUpdateService(
             : Path.GetFullPath(relaunchExecutableOverride);
 
         // 1. Download release archive using resumable downloader.
-        string downloadPath = Path.Combine(
-            paths.DownloadsDirectory,
-            $"hangar-selfupdate-{HangarPaths.SanitizeVersionSegment(checkResult.LatestVersion)}-{checkResult.SelectedAsset.Name}");
+        string downloadPath = paths.GetDownloadPath($"hangar-selfupdate-{checkResult.LatestVersion}-{checkResult.SelectedAsset.Name}");
 
         progress?.Report(new OperationProgress("download", $"Downloading Hangar v{checkResult.LatestVersion}..."));
         var dl = await downloader.DownloadAsync(checkResult.SelectedAsset.DownloadUrl, downloadPath, progress, cancellationToken);
@@ -475,23 +473,9 @@ public sealed class SelfUpdateService(
         }
     }
 
-    public static int CompareSemVer(string left, string right)
-    {
-        var a = ParseSemVer(left);
-        var b = ParseSemVer(right);
-
-        int cmp = a.Major.CompareTo(b.Major);
-        if (cmp != 0) return cmp;
-        cmp = a.Minor.CompareTo(b.Minor);
-        if (cmp != 0) return cmp;
-        cmp = a.Patch.CompareTo(b.Patch);
-        if (cmp != 0) return cmp;
-
-        // Stable release > prerelease (e.g. 0.2.0 > 0.2.0-rc.1)
-        if (string.IsNullOrEmpty(a.Prerelease) && !string.IsNullOrEmpty(b.Prerelease)) return 1;
-        if (!string.IsNullOrEmpty(a.Prerelease) && string.IsNullOrEmpty(b.Prerelease)) return -1;
-        return string.Compare(a.Prerelease, b.Prerelease, StringComparison.OrdinalIgnoreCase);
-    }
+    /// <summary>Zero when either version cannot be ordered: Hangar never updates itself to an unrecognizable version.</summary>
+    public static int CompareSemVer(string left, string right) =>
+        ReleaseVersionComparer.TryCompare(left, right, out int order) ? order : 0;
 
     public static string NormalizeSemVer(string version)
     {
@@ -503,24 +487,6 @@ public sealed class SelfUpdateService(
 
         int plus = trimmed.IndexOf('+', StringComparison.Ordinal);
         return plus > 0 ? trimmed[..plus] : trimmed;
-    }
-
-    private static (int Major, int Minor, int Patch, string Prerelease) ParseSemVer(string version)
-    {
-        string clean = NormalizeSemVer(version);
-        string prerelease = string.Empty;
-        int dash = clean.IndexOf('-', StringComparison.Ordinal);
-        if (dash >= 0)
-        {
-            prerelease = clean[(dash + 1)..];
-            clean = clean[..dash];
-        }
-
-        string[] parts = clean.Split('.', StringSplitOptions.RemoveEmptyEntries);
-        int major = parts.Length > 0 && int.TryParse(parts[0], CultureInfo.InvariantCulture, out int m) ? m : 0;
-        int minor = parts.Length > 1 && int.TryParse(parts[1], CultureInfo.InvariantCulture, out int n) ? n : 0;
-        int patch = parts.Length > 2 && int.TryParse(parts[2], CultureInfo.InvariantCulture, out int p) ? p : 0;
-        return (major, minor, patch, prerelease);
     }
 
     private static string ResolveUpdaterWorkerExecutable(string stagingRoot, string installDir)
