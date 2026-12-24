@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text.Json;
+using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
 
 namespace Hangar.Providers.Scoop;
@@ -16,6 +18,29 @@ public sealed record ScoopInstalledApp(
     string CurrentDirectory,
     PackageArchitecture Architecture,
     bool IsHeld);
+
+public sealed record ScoopHash(HashAlgorithmName Algorithm, string Hex);
+
+/// <summary>What a manifest declares for one architecture, in the form the installer needs.</summary>
+public sealed record ScoopManifestPayload
+{
+    public string? Url { get; init; }
+
+    /// <summary>The name Scoop gives the download: the "#/name" suffix of the URL, else the file name in the URL.</summary>
+    public string? FileName { get; init; }
+    public ScoopHash? Hash { get; init; }
+    public string? Sha256 => Hash?.Algorithm == HashAlgorithmName.SHA256 ? Hash.Hex : null;
+    public string? ExtractDir { get; init; }
+    public IReadOnlyList<ShimDefinition> Shims { get; init; } = [];
+    public IReadOnlyList<string> Persist { get; init; } = [];
+    public IReadOnlyList<ShortcutDefinition> Shortcuts { get; init; } = [];
+
+    /// <summary>Scripts of the manifest that Hangar does not run.</summary>
+    public IReadOnlyList<string> SkippedScripts { get; init; } = [];
+
+    /// <summary>Why Hangar cannot install this manifest, or null when it can.</summary>
+    public string? UnsupportedReason { get; init; }
+}
 
 /// <summary>
 /// Reads local Scoop Git buckets and installed Scoop app manifests directly from NTFS in C#.
@@ -74,6 +99,8 @@ public sealed class ScoopBucketReader
 
         string needle = query.Trim();
         var results = new List<ScoopManifestEntry>();
+        var nameMatches = new List<(int Rank, string Bucket, string Name, string File)>();
+        var others = new List<(string Bucket, string Name, string File)>();
 
         foreach (string bucketDir in Directory.EnumerateDirectories(BucketsDirectory))
         {
@@ -86,37 +113,77 @@ public sealed class ScoopBucketReader
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string appName = Path.GetFileNameWithoutExtension(file);
-
-                bool nameMatches = string.IsNullOrEmpty(needle) ||
-                                   appName.Contains(needle, StringComparison.OrdinalIgnoreCase);
-
-                ScoopManifestDocument? doc = null;
-                if (nameMatches)
+                if (GetNameRank(appName, needle) is { } rank)
                 {
-                    doc = await TryReadManifestAsync(file, cancellationToken);
+                    nameMatches.Add((rank, bucketName, appName, file));
                 }
-                else if (needle.Length >= 3)
+                else
                 {
-                    // Quick substring scan on raw text before full JSON deserialization for fast description matching.
-                    string raw = await File.ReadAllTextAsync(file, cancellationToken);
-                    if (raw.Contains(needle, StringComparison.OrdinalIgnoreCase))
-                    {
-                        doc = TryDeserializeManifest(raw);
-                    }
-                }
-
-                if (doc is not null)
-                {
-                    results.Add(new ScoopManifestEntry(bucketName, appName, file, doc));
-                    if (results.Count >= limit)
-                    {
-                        return results;
-                    }
+                    others.Add((bucketName, appName, file));
                 }
             }
         }
 
+        IEnumerable<(int Rank, string Bucket, string Name, string File)> ranked = needle.Length == 0
+            ? nameMatches
+            : nameMatches.OrderBy(m => m.Rank).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var (_, bucket, name, file) in ranked)
+        {
+            if (results.Count >= limit)
+            {
+                return results;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await TryReadManifestAsync(file, cancellationToken) is { } doc)
+            {
+                results.Add(new ScoopManifestEntry(bucket, name, file, doc));
+            }
+        }
+
+        if (needle.Length < 3)
+        {
+            return results;
+        }
+
+        foreach (var (bucket, name, file) in others.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            if (results.Count >= limit)
+            {
+                return results;
+            }
+
+            // Most manifests do not contain the text at all, so parse only those that do.
+            string raw = await File.ReadAllTextAsync(file, cancellationToken);
+            if (raw.Contains(needle, StringComparison.OrdinalIgnoreCase) &&
+                TryDeserializeManifest(raw) is { } doc &&
+                DescribesText(doc, needle))
+            {
+                results.Add(new ScoopManifestEntry(bucket, name, file, doc));
+            }
+        }
+
         return results;
+    }
+
+    private static int? GetNameRank(string appName, string needle) =>
+        needle.Length == 0 || appName.Equals(needle, StringComparison.OrdinalIgnoreCase) ? 0
+        : appName.StartsWith(needle, StringComparison.OrdinalIgnoreCase) ? 1
+        : appName.Contains(needle, StringComparison.OrdinalIgnoreCase) ? 2
+        : null;
+
+    /// <summary>Looks at the description, commands and Start Menu names, but not at URLs and hashes.</summary>
+    private static bool DescribesText(ScoopManifestDocument doc, string needle)
+    {
+        ScoopArchitectureVariant?[] variants = [doc.Architecture?.X64, doc.Architecture?.Arm64, doc.Architecture?.X86];
+        return (doc.Description?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               variants.Select(v => v?.Bin).Append(doc.Bin)
+                   .SelectMany(ExtractBins)
+                   .Any(bin => bin.Name.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                               bin.TargetRelativePath.Contains(needle, StringComparison.OrdinalIgnoreCase)) ||
+               variants.Select(v => v?.Shortcuts).Append(doc.Shortcuts)
+                   .SelectMany(ExtractShortcuts)
+                   .Any(shortcut => shortcut.Name.Contains(needle, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<ScoopManifestEntry?> FindManifestAsync(
@@ -154,6 +221,9 @@ public sealed class ScoopBucketReader
 
         return null;
     }
+
+    /// <summary>True when Scoop itself installed the app, as opposed to Hangar installing it from a Scoop manifest.</summary>
+    public bool IsInstalledByScoop(string appName) => Directory.Exists(Path.Combine(AppsDirectory, appName, "current"));
 
     public async Task<IReadOnlyList<ScoopInstalledApp>> GetInstalledScoopAppsAsync(
         CancellationToken cancellationToken = default)
@@ -238,8 +308,7 @@ public sealed class ScoopBucketReader
         return installed.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public static (string? Url, string? Sha256, IReadOnlyList<ShimDefinition> Shims, IReadOnlyList<string> Persist, IReadOnlyList<ShortcutDefinition> Shortcuts)
-        ResolveManifestPayload(ScoopManifestDocument doc, PackageArchitecture arch)
+    public static ScoopManifestPayload ResolveManifestPayload(ScoopManifestDocument doc, PackageArchitecture arch)
     {
         ScoopArchitectureVariant? variant = arch switch
         {
@@ -248,63 +317,99 @@ public sealed class ScoopBucketReader
             _ => doc.Architecture?.X64 ?? doc.Architecture?.X86
         };
 
-        string? rawUrl = ExtractFirstString(variant?.Url ?? doc.Url);
-        if (rawUrl is not null)
+        var urls = ExtractStrings(variant?.Url ?? doc.Url);
+        string? url = urls.FirstOrDefault();
+        string? fileName = null;
+        if (url is not null)
         {
-            // Scoop uses fragment suffix "#/dl.7z" or "#/rename.exe" to hint download filename; strip fragment for HTTP request.
-            int hashIdx = rawUrl.IndexOf('#', StringComparison.Ordinal);
+            // Scoop uses the fragment "#/dl.7z" or "#/rename.exe" to name the download; it is not part of the HTTP request.
+            int hashIdx = url.IndexOf('#', StringComparison.Ordinal);
             if (hashIdx > 0)
             {
-                rawUrl = rawUrl[..hashIdx];
+                fileName = url[hashIdx..].StartsWith("#/", StringComparison.Ordinal) ? url[(hashIdx + 2)..] : null;
+                url = url[..hashIdx];
+            }
+
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                string? leaf = PortableSourceResolver.GetUrlFileName(url);
+                fileName = leaf is not null && leaf.Contains('.', StringComparison.Ordinal) ? leaf : null;
             }
         }
 
-        string? rawHash = ExtractFirstString(variant?.Hash ?? doc.Hash);
-        string? sha256 = NormalizeScoopSha256(rawHash);
+        // Hashes are listed in the order of the URLs, so the first one belongs to the first URL.
+        string? rawHash = ExtractStrings(variant?.Hash ?? doc.Hash).FirstOrDefault();
+        var hash = ParseHash(rawHash);
 
-        var shims = ExtractBins(variant?.Bin ?? doc.Bin);
-        var persist = ExtractPersist(doc.Persist);
-        var shortcuts = ExtractShortcuts(variant?.Shortcuts ?? doc.Shortcuts);
+        var skippedScripts = new List<string>();
+        if (ExtractStrings(variant?.PreInstall ?? doc.PreInstall).Count > 0)
+        {
+            skippedScripts.Add("pre_install");
+        }
 
-        return (rawUrl, sha256, shims, persist, shortcuts);
+        if (ExtractStrings(variant?.PostInstall ?? doc.PostInstall).Count > 0)
+        {
+            skippedScripts.Add("post_install");
+        }
+
+        string? unsupported =
+            doc.InnoSetup == true ? "it is an Inno Setup installer"
+            : (variant?.Installer ?? doc.Installer) is { ValueKind: JsonValueKind.Object } ? "it runs an installer"
+            : urls.Count > 1 ? $"it downloads {urls.Count} files that belong together"
+            : fileName is not null && !PortableSourceResolver.HasPortableExtension(fileName) ? $"'{fileName}' is not a format Hangar can extract"
+            : !string.IsNullOrWhiteSpace(rawHash) && hash is null ? $"its hash '{rawHash}' has an unknown algorithm or a wrong length"
+            : null;
+
+        return new ScoopManifestPayload
+        {
+            Url = url,
+            FileName = fileName,
+            Hash = hash,
+            ExtractDir = ExtractStrings(variant?.ExtractDir ?? doc.ExtractDir).FirstOrDefault(),
+            Shims = ExtractBins(variant?.Bin ?? doc.Bin),
+            Persist = ExtractPersist(doc.Persist),
+            Shortcuts = ExtractShortcuts(variant?.Shortcuts ?? doc.Shortcuts),
+            SkippedScripts = skippedScripts,
+            UnsupportedReason = unsupported
+        };
     }
 
-    private static string? NormalizeScoopSha256(string? rawHash)
+    /// <summary>Reads "algorithm:hex"; a hash without a prefix is SHA-256.</summary>
+    private static ScoopHash? ParseHash(string? rawHash)
     {
         if (string.IsNullOrWhiteSpace(rawHash))
         {
             return null;
         }
 
-        string trimmed = rawHash.Trim();
-        if (trimmed.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+        string trimmed = rawHash.Trim().ToLowerInvariant();
+        int colon = trimmed.IndexOf(':', StringComparison.Ordinal);
+        string hex = trimmed[(colon + 1)..].Trim();
+        (HashAlgorithmName Name, int HexLength)? algorithm = (colon < 0 ? "sha256" : trimmed[..colon].Trim()) switch
         {
-            return trimmed["sha256:".Length..].Trim().ToLowerInvariant();
-        }
-
-        // Scoop defaults unprefixed 64-hex hashes to SHA-256; skip sha512:/sha1:/md5: prefixes.
-        if (trimmed.Length == 64 && !trimmed.Contains(':', StringComparison.Ordinal))
-        {
-            return trimmed.ToLowerInvariant();
-        }
-
-        return null;
-    }
-
-    private static string? ExtractFirstString(JsonElement? element)
-    {
-        if (element is not { } el)
-        {
-            return null;
-        }
-
-        return el.ValueKind switch
-        {
-            JsonValueKind.String => el.GetString(),
-            JsonValueKind.Array => el.EnumerateArray().FirstOrDefault(e => e.ValueKind == JsonValueKind.String).GetString(),
+            "sha256" => (HashAlgorithmName.SHA256, 64),
+            "sha512" => (HashAlgorithmName.SHA512, 128),
+            "sha1" => (HashAlgorithmName.SHA1, 40),
+            "md5" => (HashAlgorithmName.MD5, 32),
             _ => null
         };
+
+        return algorithm is { } known && hex.Length == known.HexLength && hex.All(char.IsAsciiHexDigit)
+            ? new ScoopHash(known.Name, hex)
+            : null;
     }
+
+    /// <summary>The non-empty strings of a manifest value that is either one string or an array of strings.</summary>
+    private static List<string> ExtractStrings(JsonElement? element) =>
+        element switch
+        {
+            { ValueKind: JsonValueKind.String } single => string.IsNullOrWhiteSpace(single.GetString()) ? [] : [single.GetString()!],
+            { ValueKind: JsonValueKind.Array } array => array.EnumerateArray()
+                .Where(e => e.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(e.GetString()))
+                .Select(e => e.GetString()!)
+                .ToList(),
+            _ => []
+        };
 
     private static List<ShimDefinition> ExtractBins(JsonElement? element)
     {
