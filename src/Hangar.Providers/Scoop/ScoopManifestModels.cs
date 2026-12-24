@@ -37,6 +37,18 @@ public sealed class ScoopManifestDocument
 
     [JsonPropertyName("architecture")]
     public ScoopArchitectureBlock? Architecture { get; set; }
+
+    [JsonPropertyName("innosetup")]
+    public bool? InnoSetup { get; set; }
+
+    [JsonPropertyName("installer")]
+    public JsonElement? Installer { get; set; }
+
+    [JsonPropertyName("pre_install")]
+    public JsonElement? PreInstall { get; set; }
+
+    [JsonPropertyName("post_install")]
+    public JsonElement? PostInstall { get; set; }
 }
 
 public sealed class ScoopArchitectureBlock
@@ -67,6 +79,15 @@ public sealed class ScoopArchitectureVariant
 
     [JsonPropertyName("shortcuts")]
     public JsonElement? Shortcuts { get; set; }
+
+    [JsonPropertyName("installer")]
+    public JsonElement? Installer { get; set; }
+
+    [JsonPropertyName("pre_install")]
+    public JsonElement? PreInstall { get; set; }
+
+    [JsonPropertyName("post_install")]
+    public JsonElement? PostInstall { get; set; }
 }
 
 public sealed class ScoopInstallInfoDocument

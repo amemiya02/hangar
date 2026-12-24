@@ -42,6 +42,12 @@ public sealed class ReleaseDiscoveryTests
     [InlineData("2024-01-15", "2024-02-01", -1)]
     [InlineData("20240115123456789012345", "20240115123456789012346", -1)]
     [InlineData("2024.01.09", "2024.1.9", 0)]
+    [InlineData("1.2.3-stable", "1.2.3", 0)]
+    [InlineData("1.2.3-release", "1.2.3-final", 0)]
+    [InlineData("4.1.0.Final", "4.1.0", 0)]
+    [InlineData("1.2.3-stable", "1.2.3-rc1", 1)]
+    [InlineData("1.2.3-release.2", "1.2.3-release", 1)]
+    [InlineData("1.2.3-release-candidate-1", "1.2.3", -1)]
     public void VersionsAreOrderedBySegmentAndPrerelease(string left, string right, int expected)
     {
         Assert.True(ReleaseVersionComparer.TryCompare(left, right, out int order));

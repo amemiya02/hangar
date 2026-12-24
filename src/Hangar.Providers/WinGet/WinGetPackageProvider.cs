@@ -14,6 +14,7 @@ public sealed class WinGetPackageProvider(
 {
     public PackageProviderKind Kind => PackageProviderKind.WinGet;
     public string Name => "WinGet (COM API)";
+    public bool UnavailableIsFailure => true;
 
     public Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default)
     {
@@ -58,19 +59,12 @@ public sealed class WinGetPackageProvider(
         filter.Value = query.Trim();
         findOptions.Selectors.Add(filter);
 
-        var findResult = await catalog.FindPackagesAsync(findOptions).AsTask(cancellationToken);
-        if (findResult.Status != FindPackagesResultStatus.Ok)
-        {
-            return [];
-        }
-
-        var matches = findResult.Matches;
+        var matches = await FindAsync(catalog, findOptions, cancellationToken);
         var results = new List<PackageSearchResult>(matches.Count);
         for (int i = 0; i < matches.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var match = matches[i];
-            var pkg = match.CatalogPackage;
+            var pkg = matches[i];
             var defaultVer = pkg.DefaultInstallVersion;
             string source = defaultVer?.PackageCatalog?.Info?.Name ?? "winget";
 
@@ -90,52 +84,51 @@ public sealed class WinGetPackageProvider(
         CancellationToken cancellationToken = default)
     {
         var pm = WinGetComFactory.CreatePackageManager();
-        var catalogRef = pm.GetLocalPackageCatalog(LocalPackageCatalog.InstalledPackages);
-        var connectResult = await catalogRef.ConnectAsync().AsTask(cancellationToken);
-        if (connectResult.Status != ConnectResultStatus.Ok || connectResult.PackageCatalog is null)
-        {
-            return [];
-        }
-
         var findOptions = WinGetComFactory.CreateFindPackagesOptions();
-        var findResult = await connectResult.PackageCatalog.FindPackagesAsync(findOptions).AsTask(cancellationToken);
-        if (findResult.Status != FindPackagesResultStatus.Ok)
+        List<CatalogPackage> matches;
+        try
         {
-            return [];
+            // Only the combined catalog reports catalog ids; the local one knows every program by its ARP\ or MSIX\ id.
+            var catalog = await ConnectInstalledCompositeCatalogAsync(pm, sourceFilter: null, cancellationToken);
+            matches = await FindAsync(catalog, findOptions, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var catalog = await ConnectLocalCatalogAsync(pm, cancellationToken);
+            matches = await FindAsync(catalog, findOptions, cancellationToken);
         }
 
-        var tracked = (await repository.GetInstalledPackagesAsync(PackageProviderKind.WinGet, cancellationToken))
-            .ToDictionary(p => p.PackageId, StringComparer.OrdinalIgnoreCase);
-
-        var matches = findResult.Matches;
+        var tracked = await GetTrackedAsync(cancellationToken);
         var results = new List<InstalledPackageRecord>(matches.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (int i = 0; i < matches.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var match = matches[i];
-            var pkg = match.CatalogPackage;
-            if (string.IsNullOrWhiteSpace(pkg.Id) || !seen.Add(pkg.Id))
+
+            // Every property read is a call into the WinGet server process, so read each one once.
+            var pkg = matches[i];
+            string id = pkg.Id;
+            if (string.IsNullOrWhiteSpace(id) || !seen.Add(id))
             {
                 continue;
             }
 
-            string version = pkg.InstalledVersion?.Version ?? "unknown";
+            string name = pkg.Name;
+            var installed = pkg.InstalledVersion;
             string source = pkg.DefaultInstallVersion?.PackageCatalog?.Info?.Name
-                            ?? pkg.InstalledVersion?.PackageCatalog?.Info?.Name
+                            ?? installed?.PackageCatalog?.Info?.Name
                             ?? "winget";
-
-            tracked.TryGetValue(pkg.Id, out var existing);
+            var existing = WinGetDecisions.FindTracked(tracked, id, installed?.Id, source);
 
             results.Add(new InstalledPackageRecord
             {
-                Id = PackageKey.Create(PackageProviderKind.WinGet, pkg.Id, source),
+                Id = PackageKey.Create(PackageProviderKind.WinGet, id, source),
                 Provider = PackageProviderKind.WinGet,
-                PackageId = pkg.Id,
-                DisplayName = string.IsNullOrWhiteSpace(pkg.Name) ? pkg.Id : pkg.Name,
+                PackageId = id,
+                DisplayName = string.IsNullOrWhiteSpace(name) ? id : name,
                 Source = source,
-                CurrentVersion = version,
+                CurrentVersion = installed?.Version ?? "unknown",
                 PinnedVersion = existing?.PinnedVersion,
                 InstallScope = existing?.InstallScope ?? Hangar.Core.Domain.PackageInstallScope.User,
                 CustomArgs = existing?.CustomArgs,
@@ -151,39 +144,14 @@ public sealed class WinGetPackageProvider(
         CancellationToken cancellationToken = default)
     {
         var pm = WinGetComFactory.CreatePackageManager();
-        var compositeOptions = WinGetComFactory.CreateCompositeCatalogOptions();
-        compositeOptions.CompositeSearchBehavior = CompositeSearchBehavior.LocalCatalogs;
-
-        var catalogs = pm.GetPackageCatalogs();
-        for (int i = 0; i < catalogs.Count; i++)
-        {
-            compositeOptions.Catalogs.Add(catalogs[i]);
-        }
-
-        var compositeRef = pm.CreateCompositePackageCatalog(compositeOptions);
-        var connectResult = await compositeRef.ConnectAsync().AsTask(cancellationToken);
-        if (connectResult.Status != ConnectResultStatus.Ok || connectResult.PackageCatalog is null)
-        {
-            return [];
-        }
-
-        var findOptions = WinGetComFactory.CreateFindPackagesOptions();
-        var findResult = await connectResult.PackageCatalog.FindPackagesAsync(findOptions).AsTask(cancellationToken);
-        if (findResult.Status != FindPackagesResultStatus.Ok)
-        {
-            return [];
-        }
-
-        var tracked = (await repository.GetInstalledPackagesAsync(PackageProviderKind.WinGet, cancellationToken))
-            .ToDictionary(p => p.PackageId, StringComparer.OrdinalIgnoreCase);
-
-        var matches = findResult.Matches;
+        var catalog = await ConnectInstalledCompositeCatalogAsync(pm, sourceFilter: null, cancellationToken);
+        var matches = await FindAsync(catalog, WinGetComFactory.CreateFindPackagesOptions(), cancellationToken);
+        var tracked = await GetTrackedAsync(cancellationToken);
         var updates = new List<PackageUpdateInfo>();
         for (int i = 0; i < matches.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var match = matches[i];
-            var pkg = match.CatalogPackage;
+            var pkg = matches[i];
             if (!pkg.IsUpdateAvailable || pkg.InstalledVersion is null || pkg.DefaultInstallVersion is null)
             {
                 continue;
@@ -196,14 +164,15 @@ public sealed class WinGetPackageProvider(
                 continue;
             }
 
-            tracked.TryGetValue(pkg.Id, out var existing);
+            string source = pkg.DefaultInstallVersion.PackageCatalog?.Info?.Name ?? "winget";
+            var existing = WinGetDecisions.FindTracked(tracked, pkg.Id, pkg.InstalledVersion.Id, source);
             bool isPinned = !string.IsNullOrWhiteSpace(existing?.PinnedVersion);
 
             updates.Add(new PackageUpdateInfo(
                 Provider: PackageProviderKind.WinGet,
                 PackageId: pkg.Id,
                 DisplayName: string.IsNullOrWhiteSpace(pkg.Name) ? pkg.Id : pkg.Name,
-                Source: pkg.DefaultInstallVersion.PackageCatalog?.Info?.Name ?? "winget",
+                Source: source,
                 InstalledVersion: installedVer,
                 AvailableVersion: availableVer,
                 IsPinned: isPinned));
@@ -221,16 +190,27 @@ public sealed class WinGetPackageProvider(
         var pm = WinGetComFactory.CreatePackageManager();
 
         progress?.Report(new OperationProgress("resolve", $"Resolving WinGet package '{request.PackageId}' via COM..."));
-        var catalog = await ConnectRemoteCompositeCatalogAsync(pm, request.Source, cancellationToken);
-        if (catalog is null)
+        CatalogPackage? package;
+        try
         {
-            return new PackageOperationResult(false, request.PackageId, PackageProviderKind.WinGet, Message: "Unable to connect to WinGet catalog via COM.");
+            var catalog = await ConnectRemoteCompositeCatalogAsync(pm, request.Source, cancellationToken);
+            if (catalog is null)
+            {
+                return Failure(request.PackageId, string.IsNullOrWhiteSpace(request.Source)
+                    ? "WinGet has no package sources."
+                    : $"WinGet has no package source named '{request.Source}'.");
+            }
+
+            package = await FindExactPackageAsync(catalog, request.PackageId, cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Failure(request.PackageId, ex.Message);
         }
 
-        var package = await FindExactPackageAsync(catalog, request.PackageId, cancellationToken);
         if (package is null)
         {
-            return new PackageOperationResult(false, request.PackageId, PackageProviderKind.WinGet, Message: $"WinGet package '{request.PackageId}' not found.");
+            return Failure(request.PackageId, $"WinGet package '{request.PackageId}' not found.");
         }
 
         var options = WinGetComFactory.CreateInstallOptions();
@@ -240,18 +220,28 @@ public sealed class WinGetPackageProvider(
             : Microsoft.Management.Deployment.PackageInstallScope.UserOrUnknown;
         options.AcceptPackageAgreements = true;
 
+        string? requestedVersion = null;
         if (!string.IsNullOrWhiteSpace(request.Version))
         {
-            var verId = FindVersionId(package, request.Version);
-            if (verId is not null)
+            var (versionId, problem) = ResolveVersion(package, request.Version);
+            if (versionId is null)
             {
-                options.PackageVersionId = verId;
+                return Failure(package.Id, problem, isPermanent: true);
             }
+
+            options.PackageVersionId = versionId;
+            requestedVersion = versionId.Version;
         }
 
-        if (!string.IsNullOrWhiteSpace(request.CustomArgs))
+        var (additionalArguments, replacementArguments) = WinGetDecisions.MapInstallerArguments(request);
+        if (additionalArguments is not null)
         {
-            options.AdditionalInstallerArguments = request.CustomArgs;
+            options.AdditionalInstallerArguments = additionalArguments;
+        }
+
+        if (replacementArguments is not null)
+        {
+            options.ReplacementInstallerArguments = replacementArguments;
         }
 
         var op = pm.InstallPackageAsync(package, options);
@@ -273,12 +263,13 @@ public sealed class WinGetPackageProvider(
         };
 
         var result = await op.AsTask(cancellationToken);
-        bool ok = result.Status is InstallResultStatus.Ok or InstallResultStatus.NoApplicableInstallers;
-        string installedVer = request.Version ?? package.DefaultInstallVersion?.Version ?? "latest";
-        string source = package.DefaultInstallVersion?.PackageCatalog?.Info?.Name ?? request.Source ?? "winget";
+        string? defaultVersion = package.DefaultInstallVersion?.Version;
+        var outcome = WinGetDecisions.MapInstall(ReadStatus(result), package.Id, requestedVersion, defaultVersion, request.Scope);
 
-        if (ok)
+        // The installer has finished: record what it did even if the caller cancels now.
+        if (outcome.Succeeded)
         {
+            string source = package.DefaultInstallVersion?.PackageCatalog?.Info?.Name ?? request.Source ?? "winget";
             await repository.UpsertInstalledPackageAsync(new InstalledPackageRecord
             {
                 Id = PackageKey.Create(PackageProviderKind.WinGet, package.Id, source),
@@ -286,32 +277,25 @@ public sealed class WinGetPackageProvider(
                 PackageId = package.Id,
                 DisplayName = string.IsNullOrWhiteSpace(package.Name) ? package.Id : package.Name,
                 Source = source,
-                CurrentVersion = installedVer,
-                PinnedVersion = request.Version,
+                CurrentVersion = outcome.Version ?? "unknown",
+                PinnedVersion = requestedVersion,
                 InstallScope = request.Scope,
                 CustomArgs = request.CustomArgs,
                 UpdatedAtUtc = DateTimeOffset.UtcNow
-            }, cancellationToken);
+            }, CancellationToken.None);
         }
-
-        string? installFailure = ok ? null : FormatWinGetInstallFailure("install", result);
 
         await auditLogger.RecordAsync(
             "install",
-            ok ? AuditOutcome.Success : AuditOutcome.Failed,
+            outcome.Succeeded ? AuditOutcome.Success : AuditOutcome.Failed,
             PackageProviderKind.WinGet,
             package.Id,
             null,
-            installedVer,
-            errorMessage: installFailure,
-            cancellationToken: cancellationToken);
+            outcome.Version ?? requestedVersion ?? defaultVersion,
+            errorMessage: outcome.Succeeded ? null : outcome.Message,
+            cancellationToken: CancellationToken.None);
 
-        return new PackageOperationResult(
-            Succeeded: ok,
-            PackageId: package.Id,
-            Provider: PackageProviderKind.WinGet,
-            Version: installedVer,
-            Message: ok ? $"Installed {package.Id} ({installedVer}) via WinGet COM." : installFailure);
+        return ToResult(package.Id, outcome);
     }
 
     public async Task<PackageOperationResult> UpgradeAsync(
@@ -322,44 +306,41 @@ public sealed class WinGetPackageProvider(
         ArgumentNullException.ThrowIfNull(request);
         var pm = WinGetComFactory.CreatePackageManager();
 
-        var compositeOptions = WinGetComFactory.CreateCompositeCatalogOptions();
-        compositeOptions.CompositeSearchBehavior = CompositeSearchBehavior.LocalCatalogs;
-        var catalogs = pm.GetPackageCatalogs();
-        for (int i = 0; i < catalogs.Count; i++)
+        CatalogPackage? package;
+        try
         {
-            var cat = catalogs[i];
-            if (string.IsNullOrWhiteSpace(request.Source) ||
-                string.Equals(cat.Info.Name, request.Source, StringComparison.OrdinalIgnoreCase))
-            {
-                compositeOptions.Catalogs.Add(cat);
-            }
+            var catalog = await ConnectInstalledCompositeCatalogAsync(pm, request.Source, cancellationToken);
+            package = await FindExactPackageAsync(catalog, request.PackageId, cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Failure(request.PackageId, ex.Message);
         }
 
-        var compositeRef = pm.CreateCompositePackageCatalog(compositeOptions);
-        var connect = await compositeRef.ConnectAsync().AsTask(cancellationToken);
-        if (connect.Status != ConnectResultStatus.Ok || connect.PackageCatalog is null)
-        {
-            return new PackageOperationResult(false, request.PackageId, PackageProviderKind.WinGet, Message: "Unable to connect to WinGet composite catalog.");
-        }
-
-        var package = await FindExactPackageAsync(connect.PackageCatalog, request.PackageId, cancellationToken);
         if (package is null)
         {
-            return new PackageOperationResult(false, request.PackageId, PackageProviderKind.WinGet, Message: $"Installed WinGet package '{request.PackageId}' not found.");
+            return Failure(request.PackageId, $"Installed WinGet package '{request.PackageId}' not found.");
         }
 
         string? fromVer = package.InstalledVersion?.Version;
+        string? localId = package.InstalledVersion?.Id;
+        string? availableVersion = package.DefaultInstallVersion?.Version;
+        bool isUpdateAvailable = package.IsUpdateAvailable;
         var options = WinGetComFactory.CreateInstallOptions();
         options.PackageInstallMode = request.Interactive ? PackageInstallMode.Interactive : PackageInstallMode.Silent;
         options.AcceptPackageAgreements = true;
 
+        string? targetVersion = null;
         if (!string.IsNullOrWhiteSpace(request.TargetVersion))
         {
-            var verId = FindVersionId(package, request.TargetVersion);
-            if (verId is not null)
+            var (versionId, problem) = ResolveVersion(package, request.TargetVersion);
+            if (versionId is null)
             {
-                options.PackageVersionId = verId;
+                return Failure(package.Id, problem, isPermanent: true);
             }
+
+            options.PackageVersionId = versionId;
+            targetVersion = versionId.Version;
         }
 
         var op = pm.UpgradePackageAsync(package, options);
@@ -372,60 +353,38 @@ public sealed class WinGetPackageProvider(
         };
 
         var result = await op.AsTask(cancellationToken);
-        bool ok = result.Status is InstallResultStatus.Ok or InstallResultStatus.NoApplicableUpgrade;
-        string toVer = request.TargetVersion ?? package.DefaultInstallVersion?.Version ?? fromVer ?? "latest";
-        string source = package.DefaultInstallVersion?.PackageCatalog?.Info?.Name ?? request.Source ?? "winget";
+        var outcome = WinGetDecisions.MapUpgrade(ReadStatus(result), package.Id, targetVersion, fromVer, availableVersion, isUpdateAvailable);
 
-        if (ok)
+        // The installer has finished: record what it did even if the caller cancels now.
+        if (outcome.Succeeded)
         {
-            await repository.UpsertInstalledPackageAsync(new InstalledPackageRecord
+            string source = package.DefaultInstallVersion?.PackageCatalog?.Info?.Name ?? request.Source ?? "winget";
+            var existing = WinGetDecisions.FindTracked(await GetTrackedAsync(CancellationToken.None), package.Id, localId, source);
+            var row = WinGetDecisions.MergeUpgrade(
+                existing,
+                package.Id,
+                string.IsNullOrWhiteSpace(package.Name) ? package.Id : package.Name,
+                source,
+                outcome.Version ?? "unknown",
+                targetVersion);
+            await repository.UpsertInstalledPackageAsync(row, CancellationToken.None);
+            if (existing is not null && !string.Equals(existing.Id, row.Id, StringComparison.OrdinalIgnoreCase))
             {
-                Id = PackageKey.Create(PackageProviderKind.WinGet, package.Id, source),
-                Provider = PackageProviderKind.WinGet,
-                PackageId = package.Id,
-                DisplayName = string.IsNullOrWhiteSpace(package.Name) ? package.Id : package.Name,
-                Source = source,
-                CurrentVersion = toVer,
-                UpdatedAtUtc = DateTimeOffset.UtcNow
-            }, cancellationToken);
+                await repository.DeleteInstalledPackageAsync(existing.Id, CancellationToken.None);
+            }
         }
-
-        string? upgradeFailure = ok ? null : FormatWinGetInstallFailure("upgrade", result);
 
         await auditLogger.RecordAsync(
             "upgrade",
-            ok ? AuditOutcome.Success : AuditOutcome.Failed,
+            outcome.Succeeded ? AuditOutcome.Success : AuditOutcome.Failed,
             PackageProviderKind.WinGet,
             package.Id,
             fromVer,
-            toVer,
-            errorMessage: upgradeFailure,
-            cancellationToken: cancellationToken);
+            outcome.Succeeded ? outcome.Version : targetVersion ?? availableVersion,
+            errorMessage: outcome.Succeeded ? null : outcome.Message,
+            cancellationToken: CancellationToken.None);
 
-        return new PackageOperationResult(
-            Succeeded: ok,
-            PackageId: package.Id,
-            Provider: PackageProviderKind.WinGet,
-            Version: toVer,
-            Message: ok ? $"Upgraded {package.Id} to {toVer} via WinGet COM." : upgradeFailure);
-    }
-
-    private static string FormatWinGetInstallFailure(string operation, InstallResult result)
-    {
-        var details = new List<string>(2);
-        if (result.InstallerErrorCode != 0)
-        {
-            details.Add($"InstallerExitCode={result.InstallerErrorCode}");
-        }
-
-        if (result.ExtendedErrorCode is { HResult: not 0 } ext)
-        {
-            details.Add($"0x{ext.HResult:X8}");
-        }
-
-        return details.Count > 0
-            ? $"WinGet COM {operation} failed: {result.Status} ({string.Join(", ", details)})"
-            : $"WinGet COM {operation} failed: {result.Status}";
+        return ToResult(package.Id, outcome);
     }
 
     public async Task<PackageOperationResult> UninstallAsync(
@@ -436,20 +395,27 @@ public sealed class WinGetPackageProvider(
         ArgumentNullException.ThrowIfNull(request);
         var pm = WinGetComFactory.CreatePackageManager();
 
-        var localRef = pm.GetLocalPackageCatalog(LocalPackageCatalog.InstalledPackages);
-        var connect = await localRef.ConnectAsync().AsTask(cancellationToken);
-        if (connect.Status != ConnectResultStatus.Ok || connect.PackageCatalog is null)
+        WinGetInstalledEntry? target;
+        CatalogPackage? package = null;
+        try
         {
-            return new PackageOperationResult(false, request.PackageId, PackageProviderKind.WinGet, Message: "Unable to connect to local WinGet catalog.");
+            (target, string? problem) = await ResolveUninstallTargetAsync(request.PackageId, cancellationToken);
+            if (target is not null)
+            {
+                package = await FindExactPackageAsync(await ConnectLocalCatalogAsync(pm, cancellationToken), target.LocalId, cancellationToken);
+            }
+
+            if (target is null || package is null)
+            {
+                return Failure(request.PackageId, problem ?? $"WinGet package '{request.PackageId}' is not installed.", isPermanent: true);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Failure(request.PackageId, ex.Message);
         }
 
-        var package = await FindExactPackageAsync(connect.PackageCatalog, request.PackageId, cancellationToken);
-        if (package is null)
-        {
-            return new PackageOperationResult(false, request.PackageId, PackageProviderKind.WinGet, Message: $"WinGet package '{request.PackageId}' is not installed.");
-        }
-
-        string? oldVersion = package.InstalledVersion?.Version;
+        string? oldVersion = target.Version;
         var options = WinGetComFactory.CreateUninstallOptions();
         options.PackageUninstallMode = PackageUninstallMode.Silent;
 
@@ -458,7 +424,7 @@ public sealed class WinGetPackageProvider(
         {
             progress?.Report(new OperationProgress(
                 p.State.ToString().ToLowerInvariant(),
-                $"WinGet uninstall {p.State}: {package.Id}",
+                $"WinGet uninstall {p.State}: {target.CatalogId}",
                 p.UninstallationProgress * 100.0));
         };
 
@@ -467,60 +433,213 @@ public sealed class WinGetPackageProvider(
 
         if (ok)
         {
-            string source = request.Source ?? "winget";
-            await repository.DeleteInstalledPackageAsync(PackageKey.Create(PackageProviderKind.WinGet, package.Id, source), cancellationToken);
+            var tracked = await GetTrackedAsync(CancellationToken.None);
+            foreach (var row in tracked[target.CatalogId].Concat(tracked[target.LocalId]).DistinctBy(p => p.Id))
+            {
+                await repository.DeleteInstalledPackageAsync(row.Id, CancellationToken.None);
+            }
         }
 
+        string message = ok ? $"Uninstalled {target.CatalogId} via WinGet COM." : $"WinGet COM uninstall failed: {result.Status}";
         await auditLogger.RecordAsync(
             "uninstall",
             ok ? AuditOutcome.Success : AuditOutcome.Failed,
             PackageProviderKind.WinGet,
-            package.Id,
+            target.CatalogId,
             oldVersion,
             null,
             errorMessage: ok ? null : $"WinGet COM UninstallStatus={result.Status}",
-            cancellationToken: cancellationToken);
+            cancellationToken: CancellationToken.None);
 
-        return new PackageOperationResult(
-            Succeeded: ok,
-            PackageId: package.Id,
-            Provider: PackageProviderKind.WinGet,
-            Version: oldVersion,
-            Message: ok ? $"Uninstalled {package.Id} via WinGet COM." : $"WinGet COM uninstall failed: {result.Status}");
+        return new PackageOperationResult(ok, target.CatalogId, PackageProviderKind.WinGet, oldVersion, message);
     }
 
+    /// <summary>
+    /// Finds the installed program an uninstall request means, without changing anything. A catalog id can cover several
+    /// installed programs, such as the x86 and x64 builds of a runtime, and WinGet shows only one of them.
+    /// </summary>
+    public async Task<(WinGetInstalledEntry? Target, string? Problem)> ResolveUninstallTargetAsync(
+        string packageId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        string requestedId = packageId.Trim();
+        var pm = WinGetComFactory.CreatePackageManager();
+        var local = await ConnectLocalCatalogAsync(pm, cancellationToken);
+
+        if (await FindExactPackageAsync(local, requestedId, cancellationToken) is { } exact)
+        {
+            string catalogId = exact.Id;
+            try
+            {
+                var catalog = await ConnectInstalledCompositeCatalogAsync(pm, sourceFilter: null, cancellationToken);
+                catalogId = (await FindExactPackageAsync(catalog, requestedId, cancellationToken))?.Id ?? catalogId;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The catalog id only helps to clean up Hangar's records; an unreachable source must not block the uninstall.
+            }
+
+            return WinGetDecisions.SelectUninstallTarget(requestedId, [new WinGetInstalledEntry(catalogId, exact.Id, exact.InstalledVersion?.Version)]);
+        }
+
+        var composite = await ConnectInstalledCompositeCatalogAsync(pm, sourceFilter: null, cancellationToken);
+        var matches = (await FindAsync(composite, CreateIdOptions([requestedId]), cancellationToken))
+            .Where(p => p.InstalledVersion is not null)
+            .Select(p => new WinGetInstalledEntry(p.Id, p.InstalledVersion.Id, p.InstalledVersion.Version))
+            .ToList();
+        if (matches.Count == 1)
+        {
+            matches.AddRange(await FindHiddenEntriesAsync(local, composite, matches[0], cancellationToken));
+        }
+
+        return WinGetDecisions.SelectUninstallTarget(requestedId, matches);
+    }
+
+    /// <summary>Installed programs that belong to the same catalog package as <paramref name="shown"/> but that the combined catalog leaves out.</summary>
+    private static async Task<List<WinGetInstalledEntry>> FindHiddenEntriesAsync(
+        PackageCatalog local,
+        PackageCatalog composite,
+        WinGetInstalledEntry shown,
+        CancellationToken cancellationToken)
+    {
+        var allOptions = WinGetComFactory.CreateFindPackagesOptions();
+        var otherPackages = (await FindAsync(composite, allOptions, cancellationToken))
+            .Where(p => !string.Equals(p.Id, shown.CatalogId, StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.InstalledVersion?.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var candidates = (await FindAsync(local, allOptions, cancellationToken))
+            .Select(p => (p.Id, Package: p))
+            .Where(p => !otherPackages.Contains(p.Id) && !string.Equals(p.Id, shown.LocalId, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        async Task<bool> BelongsToShownAsync(IReadOnlyCollection<string> ids) =>
+            (await FindAsync(composite, CreateIdOptions(ids), cancellationToken))
+                .Any(p => string.Equals(p.Id, shown.CatalogId, StringComparison.OrdinalIgnoreCase));
+
+        var entries = new List<WinGetInstalledEntry>();
+        if (candidates.Count == 0 || !await BelongsToShownAsync(candidates.ConvertAll(c => c.Id)))
+        {
+            return entries;
+        }
+
+        foreach (var (id, package) in candidates)
+        {
+            if (await BelongsToShownAsync([id]))
+            {
+                entries.Add(new WinGetInstalledEntry(shown.CatalogId, id, package.InstalledVersion?.Version));
+            }
+        }
+
+        return entries;
+    }
+
+    private static PackageOperationResult Failure(string packageId, string? message, bool isPermanent = false) =>
+        new(false, packageId, PackageProviderKind.WinGet, Message: message, IsPermanentFailure: isPermanent);
+
+    private static PackageOperationResult ToResult(string packageId, WinGetOutcome outcome) =>
+        new(outcome.Succeeded, packageId, PackageProviderKind.WinGet, outcome.Version, outcome.Message, IsPermanentFailure: outcome.IsPermanentFailure);
+
+    private static WinGetInstallStatus ReadStatus(InstallResult result) =>
+        new(result.Status, result.InstallerErrorCode, result.ExtendedErrorCode?.HResult ?? 0);
+
+    private async Task<ILookup<string, InstalledPackageRecord>> GetTrackedAsync(CancellationToken cancellationToken) =>
+        (await repository.GetInstalledPackagesAsync(PackageProviderKind.WinGet, cancellationToken))
+            .ToLookup(p => p.PackageId, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The configured sources, or null when there is none with the requested name.</summary>
     private static async Task<PackageCatalog?> ConnectRemoteCompositeCatalogAsync(
         PackageManager pm,
         string? sourceFilter,
         CancellationToken cancellationToken)
     {
+        var options = CreateCompositeOptions(pm, CompositeSearchBehavior.RemotePackagesFromRemoteCatalogs, sourceFilter);
+        return options.Catalogs.Count == 0
+            ? null
+            : await ConnectAsync(pm.CreateCompositePackageCatalog(options), "sources", cancellationToken);
+    }
+
+    /// <summary>Installed programs, each correlated with the sources.</summary>
+    private static Task<PackageCatalog> ConnectInstalledCompositeCatalogAsync(
+        PackageManager pm,
+        string? sourceFilter,
+        CancellationToken cancellationToken) =>
+        ConnectAsync(
+            pm.CreateCompositePackageCatalog(CreateCompositeOptions(pm, CompositeSearchBehavior.LocalCatalogs, sourceFilter)),
+            "sources",
+            cancellationToken);
+
+    private static Task<PackageCatalog> ConnectLocalCatalogAsync(PackageManager pm, CancellationToken cancellationToken) =>
+        ConnectAsync(pm.GetLocalPackageCatalog(LocalPackageCatalog.InstalledPackages), "list of installed programs", cancellationToken);
+
+    private static CreateCompositePackageCatalogOptions CreateCompositeOptions(
+        PackageManager pm,
+        CompositeSearchBehavior behavior,
+        string? sourceFilter)
+    {
+        var options = WinGetComFactory.CreateCompositeCatalogOptions();
+        options.CompositeSearchBehavior = behavior;
+
         var catalogs = pm.GetPackageCatalogs();
-        if (catalogs.Count == 0)
-        {
-            return null;
-        }
-
-        var compositeOptions = WinGetComFactory.CreateCompositeCatalogOptions();
-        compositeOptions.CompositeSearchBehavior = CompositeSearchBehavior.RemotePackagesFromRemoteCatalogs;
-
         for (int i = 0; i < catalogs.Count; i++)
         {
             var cat = catalogs[i];
             if (string.IsNullOrWhiteSpace(sourceFilter) ||
                 string.Equals(cat.Info.Name, sourceFilter, StringComparison.OrdinalIgnoreCase))
             {
-                compositeOptions.Catalogs.Add(cat);
+                options.Catalogs.Add(cat);
             }
         }
 
-        if (compositeOptions.Catalogs.Count == 0)
+        return options;
+    }
+
+    private static async Task<PackageCatalog> ConnectAsync(
+        PackageCatalogReference reference,
+        string description,
+        CancellationToken cancellationToken)
+    {
+        var result = await reference.ConnectAsync().AsTask(cancellationToken);
+        WinGetDecisions.EnsureConnected(result.Status, result.ExtendedErrorCode?.HResult ?? 0, description);
+        return result.PackageCatalog;
+    }
+
+    private static async Task<List<CatalogPackage>> FindAsync(
+        PackageCatalog catalog,
+        FindPackagesOptions options,
+        CancellationToken cancellationToken)
+    {
+        var result = await catalog.FindPackagesAsync(options).AsTask(cancellationToken);
+        WinGetDecisions.EnsureFound(result.Status);
+        return Copy(result.Matches).ConvertAll(m => m.CatalogPackage);
+    }
+
+    /// <summary>Lists from the WinGet server process support access by index only; enumerating them throws InvalidCastException.</summary>
+    private static List<T> Copy<T>(IReadOnlyList<T> source)
+    {
+        var items = new List<T>(source.Count);
+        for (int i = 0; i < source.Count; i++)
         {
-            return null;
+            items.Add(source[i]);
         }
 
-        var compositeRef = pm.CreateCompositePackageCatalog(compositeOptions);
-        var connectResult = await compositeRef.ConnectAsync().AsTask(cancellationToken);
-        return connectResult.Status == ConnectResultStatus.Ok ? connectResult.PackageCatalog : null;
+        return items;
+    }
+
+    private static FindPackagesOptions CreateIdOptions(IEnumerable<string> packageIds)
+    {
+        var options = WinGetComFactory.CreateFindPackagesOptions();
+        foreach (string packageId in packageIds)
+        {
+            var filter = WinGetComFactory.CreatePackageMatchFilter();
+            filter.Field = PackageMatchField.Id;
+            filter.Option = PackageFieldMatchOption.EqualsCaseInsensitive;
+            filter.Value = packageId;
+            options.Selectors.Add(filter);
+        }
+
+        return options;
     }
 
     private static async Task<CatalogPackage?> FindExactPackageAsync(
@@ -528,31 +647,16 @@ public sealed class WinGetPackageProvider(
         string packageId,
         CancellationToken cancellationToken)
     {
-        var findOptions = WinGetComFactory.CreateFindPackagesOptions();
-        var filter = WinGetComFactory.CreatePackageMatchFilter();
-        filter.Field = PackageMatchField.Id;
-        filter.Option = PackageFieldMatchOption.EqualsCaseInsensitive;
-        filter.Value = packageId.Trim();
-        findOptions.Selectors.Add(filter);
-
-        var result = await catalog.FindPackagesAsync(findOptions).AsTask(cancellationToken);
-        return result.Status == FindPackagesResultStatus.Ok && result.Matches.Count > 0
-            ? result.Matches[0].CatalogPackage
-            : null;
+        var matches = await FindAsync(catalog, CreateIdOptions([packageId.Trim()]), cancellationToken);
+        return matches.Count > 0 ? matches[0] : null;
     }
 
-    private static PackageVersionId? FindVersionId(CatalogPackage package, string targetVersion)
+    private static (PackageVersionId? Version, string? Problem) ResolveVersion(CatalogPackage package, string requestedVersion)
     {
-        var versions = package.AvailableVersions;
-        for (int i = 0; i < versions.Count; i++)
-        {
-            var ver = versions[i];
-            if (string.Equals(ver.Version, targetVersion, StringComparison.OrdinalIgnoreCase))
-            {
-                return ver;
-            }
-        }
-
-        return null;
+        var available = Copy(package.AvailableVersions);
+        var names = available.ConvertAll(v => v.Version);
+        return WinGetDecisions.FindVersion(requestedVersion, names) is { } index
+            ? (available[index], null)
+            : (null, WinGetDecisions.DescribeMissingVersion(package.Id, requestedVersion, names));
     }
 }
