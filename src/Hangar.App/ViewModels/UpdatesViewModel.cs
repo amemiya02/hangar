@@ -4,7 +4,6 @@ using CommunityToolkit.Mvvm.Input;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
-using Hangar.Core.Runtime;
 
 namespace Hangar.App.ViewModels;
 
@@ -136,20 +135,7 @@ public sealed partial class UpdatesViewModel : ObservableObject
     [RelayCommand]
     private void RestartAsAdmin()
     {
-        var result = _shell.RestartAsAdministrator("updates", autoUpgradeWinGet: false);
-        if (result is null)
-        {
-            return;
-        }
-
-        if (result.Outcome == ElevationLaunchOutcome.CancelledByUser)
-        {
-            StatusText = HangarLocalizer.Get("Privilege.Cancelled");
-        }
-        else if (result.Outcome == ElevationLaunchOutcome.Failed)
-        {
-            StatusText = HangarLocalizer.Format("Privilege.Failed", result.ErrorMessage ?? "Unknown error");
-        }
+        StatusText = ElevationText.ForFailure(_shell.RestartAsAdministrator("updates", autoUpgradeWinGet: false)) ?? StatusText;
     }
 
     public async Task RunPostElevationUpgradeAllAsync(CancellationToken cancellationToken = default)
@@ -182,15 +168,7 @@ public sealed partial class UpdatesViewModel : ObservableObject
 
             if (choice == BatchElevationChoice.RestartAsAdmin)
             {
-                var launch = _shell.RestartAsAdministrator("updates", autoUpgradeWinGet: true);
-                if (launch?.Outcome == ElevationLaunchOutcome.Launched)
-                {
-                    return;
-                }
-
-                StatusText = launch?.Outcome == ElevationLaunchOutcome.CancelledByUser
-                    ? HangarLocalizer.Get("Privilege.Cancelled")
-                    : HangarLocalizer.Format("Privilege.Failed", launch?.ErrorMessage ?? "Unknown error");
+                StatusText = ElevationText.ForFailure(_shell.RestartAsAdministrator("updates", autoUpgradeWinGet: true)) ?? StatusText;
                 return;
             }
         }

@@ -202,7 +202,6 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Settings.GitHubTokenPlaceholder" xml:space="preserve"><value>GitHub 个人访问令牌（可选 — ETag 304 默认节省配额）</value></data>
   <data name="Settings.GitLabTokenPlaceholder" xml:space="preserve"><value>GitLab 个人访问令牌（可选）</value></data>
   <data name="Settings.StoreInVaultButton" xml:space="preserve"><value>存入凭据库</value></data>
-  <data name="Settings.TokenChecking" xml:space="preserve"><value>正在检查...</value></data>
   <data name="Settings.TokenConfigured" xml:space="preserve"><value>已配置于 Windows 凭据管理器</value></data>
   <data name="Settings.TokenAnonymous" xml:space="preserve"><value>未配置（当前为匿名模式 + ETag 304 缓存）</value></data>
   <data name="Settings.NetworkCardTitle" xml:space="preserve"><value>高可靠网络配置（代理与镜像前缀）</value></data>

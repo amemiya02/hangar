@@ -39,7 +39,6 @@ public sealed partial class PortableViewModel : ObservableObject
 
     public ObservableCollection<LocalizedOption> MatchModes { get; } = [];
     public ObservableCollection<AssetScoreResult> ScoredAssets { get; } = [];
-    public ObservableCollection<InstalledPackageRecord> PortableApps { get; } = [];
     public ObservableCollection<ScannedPortableFolder> ScannedFolders { get; } = [];
 
     public PortableViewModel(
@@ -139,7 +138,6 @@ public sealed partial class PortableViewModel : ObservableObject
 
             if (res.Succeeded)
             {
-                await LoadPortableAppsAsync(cancellationToken);
                 if (!string.IsNullOrWhiteSpace(ScanDirectoryPath) && Directory.Exists(ScanDirectoryPath.Trim()))
                 {
                     await ScanLocalFoldersAsync(cancellationToken);
@@ -174,17 +172,6 @@ public sealed partial class PortableViewModel : ObservableObject
         else if (resetStatus)
         {
             StatusText = HangarLocalizer.Get("Portable.StatusInitial");
-        }
-    }
-
-    [RelayCommand]
-    private async Task LoadPortableAppsAsync(CancellationToken cancellationToken)
-    {
-        var list = await _repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken);
-        PortableApps.Clear();
-        foreach (var item in list)
-        {
-            PortableApps.Add(item);
         }
     }
 
@@ -290,7 +277,6 @@ public sealed partial class PortableViewModel : ObservableObject
             }, progress, cancellationToken);
 
             StatusText = res.Message ?? HangarLocalizer.Get("Portable.StatusInstalled");
-            await LoadPortableAppsAsync(cancellationToken);
         }
         catch (Exception ex)
         {

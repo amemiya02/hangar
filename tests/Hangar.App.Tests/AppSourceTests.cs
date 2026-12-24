@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace Hangar.App.Tests;
 
 public sealed class AppSourceTests
@@ -12,6 +14,22 @@ public sealed class AppSourceTests
             .ToArray();
 
         Assert.Empty(offenders);
+    }
+
+    [Fact]
+    public void EveryResourceStringIsUsed()
+    {
+        string source = Path.Combine(RepoRoot, "src");
+        string code = string.Concat(Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains(@"\obj\", StringComparison.OrdinalIgnoreCase))
+            .Select(File.ReadAllText));
+
+        string[] unused = XDocument.Load(Path.Combine(source, "Hangar.Core", "Localization", "Strings.resx")).Root!
+            .Elements("data")
+            .Select(d => d.Attribute("name")!.Value)
+            .Where(key => !code.Contains($"\"{key}\"", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Empty(unused);
     }
 
     private static string RepoRoot { get; } = FindRepoRoot();

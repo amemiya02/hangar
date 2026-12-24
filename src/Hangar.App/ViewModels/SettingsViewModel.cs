@@ -106,16 +106,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         if (_lastAppUpdateCheck is not null)
         {
-            AppUpdateStatus = _lastAppUpdateCheck.IsUpdateAvailable
-                ? HangarLocalizer.Format(
-                    "Settings.AppUpdateAvailable",
-                    _lastAppUpdateCheck.CurrentVersion,
-                    _lastAppUpdateCheck.LatestVersion,
-                    _lastAppUpdateCheck.SelectedAsset?.Name ?? HangarLocalizer.Get("Settings.AppUpdateArchiveFallback"))
-                : HangarLocalizer.Format(
-                    "Settings.AppUpdateUpToDate",
-                    _lastAppUpdateCheck.CurrentVersion,
-                    _lastAppUpdateCheck.LatestVersion);
+            AppUpdateStatus = DescribeAppUpdate(_lastAppUpdateCheck);
         }
         else if (resetStatuses || !IsCheckingAppUpdate)
         {
@@ -137,6 +128,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    private static string DescribeAppUpdate(SelfUpdateCheckResult check) => check.IsUpdateAvailable
+        ? HangarLocalizer.Format(
+            "Settings.AppUpdateAvailable",
+            check.CurrentVersion,
+            check.LatestVersion,
+            check.SelectedAsset?.Name ?? HangarLocalizer.Get("Settings.AppUpdateArchiveFallback"))
+        : HangarLocalizer.Format("Settings.AppUpdateUpToDate", check.CurrentVersion, check.LatestVersion);
+
     [RelayCommand]
     private async Task CheckAppUpdateAsync(CancellationToken cancellationToken)
     {
@@ -147,13 +146,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             var check = await _selfUpdateService.CheckForUpdateAsync(cancellationToken: cancellationToken);
             _lastAppUpdateCheck = check;
             IsAppUpdateAvailable = check.IsUpdateAvailable;
-            AppUpdateStatus = check.IsUpdateAvailable
-                ? HangarLocalizer.Format(
-                    "Settings.AppUpdateAvailable",
-                    check.CurrentVersion,
-                    check.LatestVersion,
-                    check.SelectedAsset?.Name ?? HangarLocalizer.Get("Settings.AppUpdateArchiveFallback"))
-                : HangarLocalizer.Format("Settings.AppUpdateUpToDate", check.CurrentVersion, check.LatestVersion);
+            AppUpdateStatus = DescribeAppUpdate(check);
         }
         catch (Exception ex)
         {
@@ -324,19 +317,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void RestartAsAdmin()
     {
-        var result = _shell.RestartAsAdministrator("settings", autoUpgradeWinGet: false);
-        if (result is null)
-        {
-            return;
-        }
-
-        if (result.Outcome == ElevationLaunchOutcome.CancelledByUser)
-        {
-            StatusText = HangarLocalizer.Get("Privilege.Cancelled");
-        }
-        else if (result.Outcome == ElevationLaunchOutcome.Failed)
-        {
-            StatusText = HangarLocalizer.Format("Privilege.Failed", result.ErrorMessage ?? "Unknown error");
-        }
+        StatusText = ElevationText.ForFailure(_shell.RestartAsAdministrator("settings", autoUpgradeWinGet: false)) ?? StatusText;
     }
 }

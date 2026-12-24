@@ -202,7 +202,6 @@ Would you like to retry with the installer's interactive UI?</value></data>
   <data name="Settings.GitHubTokenPlaceholder" xml:space="preserve"><value>GitHub Personal Access Token (optional — ETag 304 saves quota)</value></data>
   <data name="Settings.GitLabTokenPlaceholder" xml:space="preserve"><value>GitLab Personal Access Token (optional)</value></data>
   <data name="Settings.StoreInVaultButton" xml:space="preserve"><value>Store in Vault</value></data>
-  <data name="Settings.TokenChecking" xml:space="preserve"><value>Checking...</value></data>
   <data name="Settings.TokenConfigured" xml:space="preserve"><value>Configured in Windows Credential Manager</value></data>
   <data name="Settings.TokenAnonymous" xml:space="preserve"><value>Not configured (anonymous + ETag 304 active)</value></data>
   <data name="Settings.NetworkCardTitle" xml:space="preserve"><value>Resilient Networking (Proxy &amp; Mirror Prefix)</value></data>
