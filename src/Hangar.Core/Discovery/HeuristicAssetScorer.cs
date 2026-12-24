@@ -22,7 +22,7 @@ public sealed record AssetScoreResult(
 /// Deterministic heuristic scorer for unstandardized GitHub/GitLab release asset filenames.
 /// Supports persisted Regex and Glob override rules per repository.
 /// </summary>
-public sealed class HeuristicAssetScorer
+public sealed partial class HeuristicAssetScorer
 {
     private static readonly string[] NonWindowsTokens =
     [
@@ -54,6 +54,16 @@ public sealed class HeuristicAssetScorer
     [
         ".msi", ".msp", ".msix", ".msixbundle", ".appx", ".appxbundle"
     ];
+
+    [GeneratedRegex(@"(?<![a-z0-9])arm[-_ ]?64|64[-_ ]?bit[-_ ]arm(?![a-z0-9])", RegexOptions.CultureInvariant)]
+    private static partial Regex Arm64BitRegex();
+
+    // The trailing boundary keeps versions such as "app-win-32.1.zip" from reading as an architecture.
+    [GeneratedRegex(@"(?<![a-z])win(?:dows)?[-_ ]?64(?!\d|\.\d)|(?<!\d)64[-_ ]?bit", RegexOptions.CultureInvariant)]
+    private static partial Regex X64BitnessRegex();
+
+    [GeneratedRegex(@"(?<![a-z])win(?:dows)?[-_ ]?32(?!\d|\.\d)|(?<!\d)32[-_ ]?bit", RegexOptions.CultureInvariant)]
+    private static partial Regex X86BitnessRegex();
 
     public IReadOnlyList<AssetScoreResult> ScoreAssets(
         IEnumerable<ReleaseAsset> assets,
@@ -176,8 +186,7 @@ public sealed class HeuristicAssetScorer
 
     private static AssetScoreResult ScoreSingleAsset(ReleaseAsset asset, PackageArchitecture targetArchitecture)
     {
-        string name = asset.Name.Trim();
-        string lower = name.ToLowerInvariant();
+        string lower = GetHeuristicName(asset).ToLowerInvariant();
         var tokens = Tokenize(lower);
         var reasons = new List<string>();
 
@@ -195,10 +204,9 @@ public sealed class HeuristicAssetScorer
             return Reject(asset, "Debug symbols or debug build artifact");
         }
 
-        if (lower.StartsWith("source", StringComparison.Ordinal) ||
-            lower.Contains("-src.", StringComparison.Ordinal) ||
+        if (lower.Contains("-src.", StringComparison.Ordinal) ||
             lower.Contains("_src.", StringComparison.Ordinal) ||
-            tokens.Contains("source"))
+            tokens.Contains("source") || tokens.Contains("sources") || tokens.Contains("sourcecode"))
         {
             return Reject(asset, "Source code archive");
         }
@@ -356,6 +364,25 @@ public sealed class HeuristicAssetScorer
         return new AssetScoreResult(asset, score, IsRejected: false, RejectionReason: null, Reasons: reasons);
     }
 
+    /// <summary>
+    /// GitLab release links carry free-text titles ("Windows: x64"). When the title names no file type,
+    /// the file name in the download URL supplies it.
+    /// </summary>
+    private static string GetHeuristicName(ReleaseAsset asset)
+    {
+        string name = asset.Name.Trim();
+        string lower = name.ToLowerInvariant();
+        if (PortableSourceResolver.HasPortableExtension(name) || IsChecksumAsset(name) ||
+            HasAnyExtension(lower, ChecksumAndSignatureExtensions) || HasAnyExtension(lower, DebugExtensions) ||
+            HasAnyExtension(lower, NonWindowsExtensions) || HasAnyExtension(lower, InstallerExtensions))
+        {
+            return name;
+        }
+
+        string? fileName = PortableSourceResolver.GetUrlFileName(asset.DownloadUrl);
+        return PortableSourceResolver.HasPortableExtension(fileName) ? $"{name} {fileName}" : name;
+    }
+
     private static AssetScoreResult Reject(ReleaseAsset asset, string reason) =>
         new(asset, int.MinValue, IsRejected: true, RejectionReason: reason, Reasons: []);
 
@@ -380,7 +407,8 @@ public sealed class HeuristicAssetScorer
     private static PackageArchitecture? DetectArchitecture(string lower, HashSet<string> tokens)
     {
         if (tokens.Contains("arm64") || tokens.Contains("aarch64") || tokens.Contains("winarm64") ||
-            lower.Contains("arm64", StringComparison.Ordinal) || lower.Contains("aarch64", StringComparison.Ordinal))
+            lower.Contains("arm64", StringComparison.Ordinal) || lower.Contains("aarch64", StringComparison.Ordinal) ||
+            Arm64BitRegex().IsMatch(lower))
         {
             return PackageArchitecture.Arm64;
         }
@@ -402,9 +430,20 @@ public sealed class HeuristicAssetScorer
         }
 
         // Check for standalone "arm" (32-bit ARM — reject on x64/arm64)
-        if (tokens.Contains("armv7") || tokens.Contains("armhf") || tokens.Contains("armv6") || tokens.Contains("arm32"))
+        if (tokens.Contains("armv7") || tokens.Contains("armhf") || tokens.Contains("armv6") || tokens.Contains("arm32") ||
+            tokens.Contains("arm"))
         {
             return PackageArchitecture.Neutral; // Forces mismatch rejection
+        }
+
+        if (X64BitnessRegex().IsMatch(lower))
+        {
+            return PackageArchitecture.X64;
+        }
+
+        if (X86BitnessRegex().IsMatch(lower))
+        {
+            return PackageArchitecture.X86;
         }
 
         return null;

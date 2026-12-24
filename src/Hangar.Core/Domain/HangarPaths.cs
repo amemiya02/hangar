@@ -8,6 +8,9 @@ public sealed class HangarPaths
     public const string SettingsProviderKey = "portable";
     public const string SettingsAppsDirectoryKey = "apps_dir";
 
+    // Leaves room for the downloader's ".part.meta" suffix within the 255-character NTFS name limit.
+    private const int MaxDownloadNameLength = 200;
+
     private string _appsDirectory;
 
     public HangarPaths(string? rootDirectory = null, string? customAppsDirectory = null)
@@ -70,6 +73,52 @@ public sealed class HangarPaths
     public string GetShimExePath(string shimName) => Path.Combine(ShimsDirectory, $"{NormalizeShimName(shimName)}.exe");
 
     public string GetShimManifestPath(string shimName) => Path.Combine(ShimsDirectory, $"{NormalizeShimName(shimName)}.shim");
+
+    /// <summary>
+    /// Path for a download whose name comes from a remote server. Separators, colons and other invalid characters
+    /// are replaced, so the result is always a direct child of <see cref="DownloadsDirectory"/>.
+    /// The extension is kept because the extractor selects its engine by it.
+    /// </summary>
+    public string GetDownloadPath(string fileName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+
+        char[] invalid = Path.GetInvalidFileNameChars();
+        string name = new string(fileName.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray()).Trim().TrimEnd('.', ' ');
+        if (name.Length == 0 || IsReservedDeviceName(name))
+        {
+            name = "_" + name;
+        }
+
+        if (name.Length > MaxDownloadNameLength)
+        {
+            string extension = Path.GetExtension(name);
+            if (name[..^extension.Length].EndsWith(".tar", StringComparison.OrdinalIgnoreCase))
+            {
+                extension = name[^(extension.Length + 4)..];
+            }
+
+            name = extension.Length < MaxDownloadNameLength
+                ? name[..(MaxDownloadNameLength - extension.Length)] + extension
+                : name[..MaxDownloadNameLength].TrimEnd('.', ' ');
+        }
+
+        string path = Path.GetFullPath(Path.Combine(DownloadsDirectory, name));
+        if (!string.Equals(Path.GetDirectoryName(path), Path.GetFullPath(DownloadsDirectory), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Download name '{fileName}' escapes '{DownloadsDirectory}'.");
+        }
+
+        return path;
+    }
+
+    private static bool IsReservedDeviceName(string name)
+    {
+        string stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
+        return stem is "CON" or "PRN" or "AUX" or "NUL" ||
+               (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) &&
+                (char.IsDigit(stem[3]) || stem[3] is '\u00B9' or '\u00B2' or '\u00B3'));
+    }
 
     public void EnsureDirectoriesExist()
     {
