@@ -93,6 +93,7 @@
                         <Button
                             Content="{x:Bind Loc.PortableInstallButton, Mode=OneWay}"
                             Style="{StaticResource AccentButtonStyle}"
+                            IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}"
                             Command="{x:Bind ViewModel.InstallPortableCommand}" />
                     </StackPanel>
 
@@ -216,6 +217,7 @@
                             VerticalAlignment="Bottom"
                             Style="{StaticResource AccentButtonStyle}"
                             Content="{x:Bind Loc.PortableAdoptButton, Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}"
                             Command="{x:Bind ViewModel.AdoptLocalFolderCommand}" />
                     </Grid>
 

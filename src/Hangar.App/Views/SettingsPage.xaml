@@ -62,6 +62,7 @@
                         <TextBlock Text="{x:Bind ViewModel.PrivilegeStatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <Button
                             Visibility="{x:Bind ViewModel.CanRestartAsAdmin, Mode=OneTime}"
+                            IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}"
                             Command="{x:Bind ViewModel.RestartAsAdminCommand}"
                             ToolTipService.ToolTip="{x:Bind Loc.PrivilegeRestartAsAdminTooltip, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="6">

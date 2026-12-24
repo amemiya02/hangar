@@ -9,7 +9,7 @@ using Hangar.Core.Runtime;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class PortableViewModel : ObservableObject
+public sealed partial class PortableViewModel : PageViewModel
 {
     private readonly IPortableReleaseProvider _portableProvider;
     private readonly HeuristicAssetScorer _assetScorer;
@@ -27,8 +27,6 @@ public sealed partial class PortableViewModel : ObservableObject
     [ObservableProperty] public partial string PersistSpec { get; set; } = string.Empty;
     [ObservableProperty] public partial bool RunDefenderScan { get; set; }
     [ObservableProperty] public partial bool RequireChecksum { get; set; }
-    [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial string LatestTagInfo { get; set; } = string.Empty;
     [ObservableProperty] public partial string ScanDirectoryPath { get; set; } = string.Empty;
     [ObservableProperty] public partial ScannedPortableFolder? SelectedScannedFolder { get; set; }
@@ -47,7 +45,10 @@ public sealed partial class PortableViewModel : ObservableObject
         HangarRepository repository,
         IDialogService dialogService,
         PortableAdoptionService adoptionService,
-        HangarPaths paths)
+        HangarPaths paths,
+        PackageOperations operations,
+        AuditLogger auditLogger)
+        : base(operations, auditLogger)
     {
         _portableProvider = portableProvider;
         _assetScorer = assetScorer;
@@ -96,10 +97,12 @@ public sealed partial class PortableViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ScanLocalFoldersAsync(CancellationToken cancellationToken)
+    private Task ScanLocalFoldersAsync() => RunAsync("Portable.AdoptFailed", ScanAsync, text => AdoptStatusText = text);
+
+    private async Task ScanAsync()
     {
         string target = string.IsNullOrWhiteSpace(ScanDirectoryPath) ? _paths.AppsDirectory : ScanDirectoryPath.Trim();
-        var existing = await _repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken);
+        var existing = await _repository.GetInstalledPackagesAsync(PackageProviderKind.Portable);
         var found = _adoptionService.ScanDirectory(target, existing);
 
         ScannedFolders.Clear();
@@ -114,7 +117,7 @@ public sealed partial class PortableViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task AdoptLocalFolderAsync(CancellationToken cancellationToken)
+    private async Task AdoptLocalFolderAsync()
     {
         if (string.IsNullOrWhiteSpace(AdoptFolderPath) || !Directory.Exists(AdoptFolderPath.Trim()))
         {
@@ -122,32 +125,24 @@ public sealed partial class PortableViewModel : ObservableObject
             return;
         }
 
-        IsBusy = true;
-        try
+        await RunOperationAsync("Portable.AdoptFailed", async () =>
         {
             var res = await _adoptionService.AdoptExistingDirectoryAsync(new PortableAdoptRequest
             {
                 FolderPath = AdoptFolderPath.Trim(),
                 RepoUrl = string.IsNullOrWhiteSpace(AdoptRepoUrl) ? null : AdoptRepoUrl.Trim(),
                 Version = string.IsNullOrWhiteSpace(AdoptVersion) ? null : AdoptVersion.Trim()
-            }, cancellationToken);
+            });
+
+            if (res.Succeeded && !string.IsNullOrWhiteSpace(ScanDirectoryPath) && Directory.Exists(ScanDirectoryPath.Trim()))
+            {
+                await ScanAsync();
+            }
 
             AdoptStatusText = res.Succeeded
                 ? HangarLocalizer.Format("Portable.AdoptSuccess", res.PackageId, res.Version ?? "-")
                 : (res.Message ?? HangarLocalizer.Get("Portable.AdoptMissingFolder"));
-
-            if (res.Succeeded)
-            {
-                if (!string.IsNullOrWhiteSpace(ScanDirectoryPath) && Directory.Exists(ScanDirectoryPath.Trim()))
-                {
-                    await ScanLocalFoldersAsync(cancellationToken);
-                }
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        }, text => AdoptStatusText = text);
     }
 
     private void RefreshLocalizedText(bool resetStatus)
@@ -176,18 +171,17 @@ public sealed partial class PortableViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task InspectReleaseAsync(CancellationToken cancellationToken)
+    private async Task InspectReleaseAsync()
     {
         if (string.IsNullOrWhiteSpace(RepoOrUrl))
         {
             return;
         }
 
-        IsBusy = true;
-        StatusText = HangarLocalizer.Format("Portable.StatusFetching", RepoOrUrl);
-        try
+        await RunAsync("Portable.StatusInspectFailed", async () =>
         {
-            _lastRelease = await _portableProvider.GetLatestReleaseAsync(RepoOrUrl.Trim(), cancellationToken: cancellationToken);
+            StatusText = HangarLocalizer.Format("Portable.StatusFetching", RepoOrUrl);
+            _lastRelease = await _portableProvider.GetLatestReleaseAsync(RepoOrUrl.Trim());
             LatestTagInfo = HangarLocalizer.Format(
                 "Portable.LatestTagInfo",
                 _lastRelease.Repository,
@@ -196,15 +190,7 @@ public sealed partial class PortableViewModel : ObservableObject
                 _lastRelease.FromNotModifiedCache);
             ReScoreLastRelease();
             StatusText = HangarLocalizer.Get("Portable.StatusScoringDone");
-        }
-        catch (Exception ex)
-        {
-            StatusText = HangarLocalizer.Format("Portable.StatusInspectFailed", ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        });
     }
 
     [RelayCommand]
@@ -230,23 +216,21 @@ public sealed partial class PortableViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task InstallPortableAsync(CancellationToken cancellationToken)
+    private async Task InstallPortableAsync()
     {
         if (string.IsNullOrWhiteSpace(RepoOrUrl))
         {
             return;
         }
 
-        string effectiveId = string.IsNullOrWhiteSpace(AppId) ? RepoOrUrl.Trim() : AppId.Trim();
-        bool confirmed = await _dialogService.ConfirmMotwRemovalAsync(effectiveId, RepoOrUrl);
-        if (!confirmed)
+        await RunOperationAsync("Portable.StatusInstallError", async () =>
         {
-            return;
-        }
+            string effectiveId = string.IsNullOrWhiteSpace(AppId) ? RepoOrUrl.Trim() : AppId.Trim();
+            if (!await _dialogService.ConfirmMotwRemovalAsync(effectiveId, RepoOrUrl))
+            {
+                return;
+            }
 
-        IsBusy = true;
-        try
-        {
             var shims = ShimsSpec
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(s => s.Split('=', 2))
@@ -274,17 +258,9 @@ public sealed partial class PortableViewModel : ObservableObject
                 RunDefenderScan = RunDefenderScan,
                 RequireChecksumVerification = RequireChecksum,
                 ConfirmedMotwRemoval = true
-            }, progress, cancellationToken);
+            }, progress);
 
             StatusText = res.Message ?? HangarLocalizer.Get("Portable.StatusInstalled");
-        }
-        catch (Exception ex)
-        {
-            StatusText = HangarLocalizer.Format("Portable.StatusInstallError", ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        });
     }
 }

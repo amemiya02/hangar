@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page
     x:Class="Hangar.App.Views.CatalogPage"
+    x:Name="PageRoot"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:domain="using:Hangar.Core.Domain">
@@ -85,7 +86,7 @@
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind LatestVersion}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <Button Content="{Binding Source={StaticResource Loc}, Path=CommonInstall}" Click="InstallButton_Click" Tag="{x:Bind}" />
+                                <Button Content="{Binding Source={StaticResource Loc}, Path=CommonInstall}" IsEnabled="{Binding ElementName=PageRoot, Path=ViewModel.Operations.IsIdle}" Click="InstallButton_Click" Tag="{x:Bind}" />
                             </StackPanel>
                         </Grid>
                     </Border>

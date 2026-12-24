@@ -4,23 +4,27 @@ using CommunityToolkit.Mvvm.Input;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
+using Hangar.Core.Persistence;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class CatalogViewModel : ObservableObject
+public sealed partial class CatalogViewModel : PageViewModel
 {
     private readonly PackageOrchestrator _orchestrator;
     private readonly IDialogService _dialogService;
 
     [ObservableProperty] public partial string SearchQuery { get; set; } = string.Empty;
     [ObservableProperty] public partial LocalizedOption? SelectedProviderFilter { get; set; }
-    [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
     public ObservableCollection<PackageSearchResult> Results { get; } = [];
     public ObservableCollection<LocalizedOption> ProviderFilters { get; } = [];
 
-    public CatalogViewModel(PackageOrchestrator orchestrator, IDialogService dialogService)
+    public CatalogViewModel(
+        PackageOrchestrator orchestrator,
+        IDialogService dialogService,
+        PackageOperations operations,
+        AuditLogger auditLogger)
+        : base(operations, auditLogger)
     {
         _orchestrator = orchestrator;
         _dialogService = dialogService;
@@ -45,7 +49,7 @@ public sealed partial class CatalogViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SearchAsync(CancellationToken cancellationToken)
+    private Task SearchAsync() => RunAsync("Catalog.StatusSearchFailed", async () =>
     {
         if (string.IsNullOrWhiteSpace(SearchQuery))
         {
@@ -53,93 +57,63 @@ public sealed partial class CatalogViewModel : ObservableObject
             return;
         }
 
-        IsBusy = true;
         StatusText = HangarLocalizer.Format("Catalog.StatusSearching", SearchQuery);
-        try
+        PackageProviderKind? filter = SelectedProviderFilter?.Value switch
         {
-            PackageProviderKind? filter = SelectedProviderFilter?.Value switch
-            {
-                "WinGet" => PackageProviderKind.WinGet,
-                "Scoop" => PackageProviderKind.Scoop,
-                "Portable" => PackageProviderKind.Portable,
-                _ => null
-            };
+            "WinGet" => PackageProviderKind.WinGet,
+            "Scoop" => PackageProviderKind.Scoop,
+            "Portable" => PackageProviderKind.Portable,
+            _ => null
+        };
 
-            var searchTask = _orchestrator.SearchAllAsync(SearchQuery, filter, 20, cancellationToken);
-            var installedTask = _orchestrator.GetAllInstalledAsync(filter, cancellationToken);
-            await Task.WhenAll(searchTask, installedTask);
+        var searchTask = _orchestrator.SearchAllAsync(SearchQuery, filter, 20);
+        var installedTask = _orchestrator.GetAllInstalledAsync(filter);
+        await Task.WhenAll(searchTask, installedTask);
 
-            var enriched = PackageOrchestrator.EnrichSearchResultsWithInstalledState(
-                searchTask.Result,
-                installedTask.Result);
+        var enriched = PackageOrchestrator.EnrichSearchResultsWithInstalledState(
+            searchTask.Result,
+            installedTask.Result);
 
-            Results.Clear();
-            foreach (var item in enriched)
-            {
-                Results.Add(item);
-            }
-
-            StatusText = HangarLocalizer.Format("Catalog.StatusFound", Results.Count);
-        }
-        catch (Exception ex)
+        Results.Clear();
+        foreach (var item in enriched)
         {
-            StatusText = HangarLocalizer.Format("Catalog.StatusSearchFailed", ex.Message);
+            Results.Add(item);
         }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+
+        StatusText = HangarLocalizer.Format("Catalog.StatusFound", Results.Count);
+    });
 
     [RelayCommand]
-    private async Task InstallPackageAsync(PackageSearchResult? item, CancellationToken cancellationToken)
+    private Task InstallPackageAsync(PackageSearchResult item) => RunOperationAsync("Catalog.StatusInstallError", async () =>
     {
-        if (item is null)
+        if (!await _dialogService.ConfirmMotwRemovalAsync(item.DisplayName, $"{item.Provider}/{item.Source}"))
         {
             return;
         }
 
-        bool confirmed = await _dialogService.ConfirmMotwRemovalAsync(item.DisplayName, $"{item.Provider}/{item.Source}");
-        if (!confirmed)
-        {
-            return;
-        }
-
-        IsBusy = true;
         StatusText = HangarLocalizer.Format("Catalog.StatusInstalling", item.DisplayName);
-        try
+        var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
+        var result = await _orchestrator.InstallAsync(item.Provider, new PackageInstallRequest
         {
-            var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
-            var result = await _orchestrator.InstallAsync(item.Provider, new PackageInstallRequest
-            {
-                PackageId = item.PackageId,
-                Source = item.Source,
-                RepoUrl = item.Provider == PackageProviderKind.Portable ? item.PackageId : null,
-                ConfirmedMotwRemoval = true
-            }, progress, cancellationToken);
+            PackageId = item.PackageId,
+            Source = item.Source,
+            RepoUrl = item.Provider == PackageProviderKind.Portable ? item.PackageId : null,
+            ConfirmedMotwRemoval = true
+        }, progress);
 
-            StatusText = result.Message ?? HangarLocalizer.Get(result.Succeeded ? "Catalog.StatusInstalled" : "Catalog.StatusInstallFailed");
-            if (result.Succeeded)
+        StatusText = result.Message ?? HangarLocalizer.Get(result.Succeeded ? "Catalog.StatusInstalled" : "Catalog.StatusInstallFailed");
+        if (result.Succeeded)
+        {
+            int idx = Results.IndexOf(item);
+            if (idx >= 0)
             {
-                int idx = Results.IndexOf(item);
-                if (idx >= 0)
+                Results[idx] = item with
                 {
-                    Results[idx] = item with
-                    {
-                        IsInstalled = true,
-                        InstalledVersion = result.Version ?? item.LatestVersion,
-                        HasUpdateAvailable = false
-                    };
-                }
+                    IsInstalled = true,
+                    InstalledVersion = result.Version ?? item.LatestVersion,
+                    HasUpdateAvailable = false
+                };
             }
         }
-        catch (Exception ex)
-        {
-            StatusText = HangarLocalizer.Format("Catalog.StatusInstallError", ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    });
 }

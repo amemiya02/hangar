@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page
     x:Class="Hangar.App.Views.InstalledPage"
+    x:Name="PageRoot"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:domain="using:Hangar.Core.Domain">
@@ -72,7 +73,7 @@
 
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                     <TextBlock Text="{x:Bind CurrentVersion}" VerticalAlignment="Center" />
-                                    <Button Content="{Binding Source={StaticResource Loc}, Path=CommonUninstall}" Click="UninstallButton_Click" Tag="{x:Bind}" />
+                                    <Button Content="{Binding Source={StaticResource Loc}, Path=CommonUninstall}" IsEnabled="{Binding ElementName=PageRoot, Path=ViewModel.Operations.IsIdle}" Click="UninstallButton_Click" Tag="{x:Bind}" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -103,7 +104,7 @@
                                             <TextBlock Text="{x:Bind AuthenticodeStatus}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                             <TextBlock Text="{x:Bind AuthenticodePublisher}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
-                                        <Button Grid.Column="1" Content="{Binding Source={StaticResource Loc}, Path=CommonActivate}" VerticalAlignment="Center" Click="RollbackButton_Click" Tag="{x:Bind}" />
+                                        <Button Grid.Column="1" Content="{Binding Source={StaticResource Loc}, Path=CommonActivate}" VerticalAlignment="Center" IsEnabled="{Binding ElementName=PageRoot, Path=ViewModel.Operations.IsIdle}" Click="RollbackButton_Click" Tag="{x:Bind}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>

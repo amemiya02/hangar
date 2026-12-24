@@ -20,7 +20,7 @@ public sealed partial class UpdatesPage : Page
 
     private void UpgradeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: PackageUpdateInfo item })
+        if (sender is FrameworkElement { Tag: PackageUpdateInfo item } && ViewModel.UpgradeSingleCommand.CanExecute(item))
         {
             ViewModel.UpgradeSingleCommand.Execute(item);
         }

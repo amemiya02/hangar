@@ -34,7 +34,7 @@
 
                 <Button Grid.Column="1" Content="{x:Bind Loc.RehydrationExportButton, Mode=OneWay}" Command="{x:Bind ViewModel.ExportCurrentMachineCommand}" />
                 <Button Grid.Column="2" Content="{x:Bind Loc.RehydrationDiffButton, Mode=OneWay}" Command="{x:Bind ViewModel.ComputeDiffCommand}" />
-                <Button Grid.Column="3" Content="{x:Bind Loc.RehydrationApplyButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.ApplyManifestCommand}" />
+                <Button Grid.Column="3" Content="{x:Bind Loc.RehydrationApplyButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}" Command="{x:Bind ViewModel.ApplyManifestCommand}" />
             </Grid>
         </Border>
 

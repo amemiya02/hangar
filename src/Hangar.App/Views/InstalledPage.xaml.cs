@@ -27,7 +27,7 @@ public sealed partial class InstalledPage : Page
 
     private void UninstallButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: InstalledPackageRecord pkg })
+        if (sender is FrameworkElement { Tag: InstalledPackageRecord pkg } && ViewModel.UninstallCommand.CanExecute(pkg))
         {
             ViewModel.UninstallCommand.Execute(pkg);
         }
@@ -35,7 +35,7 @@ public sealed partial class InstalledPage : Page
 
     private void RollbackButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: PackageVersionRecord version })
+        if (sender is FrameworkElement { Tag: PackageVersionRecord version } && ViewModel.RollbackVersionCommand.CanExecute(version))
         {
             ViewModel.RollbackVersionCommand.Execute(version);
         }

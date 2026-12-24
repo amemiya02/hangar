@@ -9,7 +9,7 @@ using Hangar.Core.Runtime;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class InstalledViewModel : ObservableObject
+public sealed partial class InstalledViewModel : PageViewModel
 {
     private readonly PackageOrchestrator _orchestrator;
     private readonly HangarRepository _repository;
@@ -17,8 +17,6 @@ public sealed partial class InstalledViewModel : ObservableObject
     private List<InstalledPackageRecord> _allItems = [];
 
     [ObservableProperty] public partial string FilterText { get; set; } = string.Empty;
-    [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial InstalledPackageRecord? SelectedPackage { get; set; }
 
     public ObservableCollection<InstalledPackageRecord> FilteredPackages { get; } = [];
@@ -27,7 +25,10 @@ public sealed partial class InstalledViewModel : ObservableObject
     public InstalledViewModel(
         PackageOrchestrator orchestrator,
         HangarRepository repository,
-        PortableRuntimeService portableRuntime)
+        PortableRuntimeService portableRuntime,
+        PackageOperations operations,
+        AuditLogger auditLogger)
+        : base(operations, auditLogger)
     {
         _orchestrator = orchestrator;
         _repository = repository;
@@ -48,84 +49,54 @@ public sealed partial class InstalledViewModel : ObservableObject
 
     partial void OnSelectedPackageChanged(InstalledPackageRecord? value)
     {
-        _ = LoadVersionHistoryAsync(value);
+        _ = RunAsync("Installed.StatusLoadFailed", () => LoadVersionHistoryAsync(value));
     }
 
     [RelayCommand]
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    private Task RefreshAsync() => RunAsync("Installed.StatusLoadFailed", async () =>
     {
-        IsBusy = true;
         StatusText = HangarLocalizer.Get("Installed.StatusLoading");
-        try
-        {
-            var items = await _orchestrator.GetAllInstalledAsync(cancellationToken: cancellationToken);
-            _allItems = items.ToList();
-            ApplyFilter();
-            StatusText = HangarLocalizer.Format("Installed.StatusLoaded", _allItems.Count);
-        }
-        catch (Exception ex)
-        {
-            StatusText = HangarLocalizer.Format("Installed.StatusLoadFailed", ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        await ReloadAsync();
+        StatusText = HangarLocalizer.Format("Installed.StatusLoaded", _allItems.Count);
+    });
+
+    private async Task ReloadAsync()
+    {
+        _allItems = [.. await _orchestrator.GetAllInstalledAsync()];
+        ApplyFilter();
     }
 
     [RelayCommand]
-    private async Task UninstallAsync(InstalledPackageRecord? pkg, CancellationToken cancellationToken)
+    private Task UninstallAsync(InstalledPackageRecord pkg) => RunOperationAsync("Installed.StatusUninstallFailed", async () =>
     {
-        if (pkg is null)
-        {
-            return;
-        }
-
-        IsBusy = true;
         StatusText = HangarLocalizer.Format("Installed.StatusUninstalling", pkg.DisplayName);
-        try
+        var res = await _orchestrator.UninstallAsync(pkg.Provider, new PackageUninstallRequest
         {
-            var res = await _orchestrator.UninstallAsync(pkg.Provider, new PackageUninstallRequest
-            {
-                PackageId = pkg.PackageId,
-                Source = pkg.Source,
-                PurgePersistData = false
-            }, cancellationToken: cancellationToken);
-            StatusText = res.Message ?? HangarLocalizer.Get("Installed.StatusUninstalled");
-            if (res.Succeeded)
-            {
-                await RefreshAsync(cancellationToken);
-            }
-        }
-        catch (Exception ex)
+            PackageId = pkg.PackageId,
+            Source = pkg.Source,
+            PurgePersistData = false
+        });
+        StatusText = res.Message ?? HangarLocalizer.Get("Installed.StatusUninstalled");
+        if (res.Succeeded)
         {
-            StatusText = HangarLocalizer.Format("Installed.StatusUninstallFailed", ex.Message);
+            await ReloadAsync();
         }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    });
 
     [RelayCommand]
-    private async Task RollbackVersionAsync(PackageVersionRecord? version, CancellationToken cancellationToken)
+    private async Task RollbackVersionAsync(PackageVersionRecord version)
     {
-        if (version is null || SelectedPackage is null || SelectedPackage.Provider != PackageProviderKind.Portable)
+        if (SelectedPackage is not { Provider: PackageProviderKind.Portable } pkg)
         {
             return;
         }
 
-        IsBusy = true;
-        try
+        await RunOperationAsync("Installed.StatusRollbackFailed", async () =>
         {
-            var res = await _portableRuntime.RollbackAsync(SelectedPackage.PackageId, version.Version, SelectedPackage.Source, cancellationToken: cancellationToken);
+            var res = await _portableRuntime.RollbackAsync(pkg.PackageId, version.Version, pkg.Source);
             StatusText = res.Message ?? HangarLocalizer.Get("Installed.StatusRollbackDone");
-            await RefreshAsync(cancellationToken);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            await ReloadAsync();
+        });
     }
 
     private async Task LoadVersionHistoryAsync(InstalledPackageRecord? pkg)

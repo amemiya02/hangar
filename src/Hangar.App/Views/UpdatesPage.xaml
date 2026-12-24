@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page
     x:Class="Hangar.App.Views.UpdatesPage"
+    x:Name="PageRoot"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:domain="using:Hangar.Core.Domain">
@@ -21,9 +22,10 @@
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
             <Button Content="{x:Bind Loc.UpdatesCheckButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.CheckUpdatesCommand}" />
-            <Button Content="{x:Bind Loc.UpdatesUpgradeAllButton, Mode=OneWay}" Command="{x:Bind ViewModel.UpgradeAllCommand}" />
+            <Button Content="{x:Bind Loc.UpdatesUpgradeAllButton, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}" Command="{x:Bind ViewModel.UpgradeAllCommand}" />
             <Button
                 Visibility="{x:Bind ViewModel.CanRestartAsAdmin, Mode=OneTime}"
+                IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}"
                 Command="{x:Bind ViewModel.RestartAsAdminCommand}"
                 ToolTipService.ToolTip="{x:Bind Loc.PrivilegeRestartAsAdminTooltip, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -70,7 +72,7 @@
                                 <TextBlock Text="{x:Bind InstalledVersion}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <FontIcon Glyph="&#xE72A;" FontSize="12" />
                                 <TextBlock Text="{x:Bind AvailableVersion}" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                <Button Content="{Binding Source={StaticResource Loc}, Path=CommonUpgrade}" Style="{StaticResource AccentButtonStyle}" Click="UpgradeButton_Click" Tag="{x:Bind}" />
+                                <Button Content="{Binding Source={StaticResource Loc}, Path=CommonUpgrade}" Style="{StaticResource AccentButtonStyle}" IsEnabled="{Binding ElementName=PageRoot, Path=ViewModel.Operations.IsIdle}" Click="UpgradeButton_Click" Tag="{x:Bind}" />
                             </StackPanel>
                         </Grid>
                     </Border>

@@ -4,17 +4,15 @@ using CommunityToolkit.Mvvm.Input;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
+using Hangar.Core.Persistence;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class UpdatesViewModel : ObservableObject
+public sealed partial class UpdatesViewModel : PageViewModel
 {
     private readonly PackageOrchestrator _orchestrator;
     private readonly IDialogService _dialogService;
     private readonly IShellService _shell;
-
-    [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
     public bool IsElevated => _shell.IsElevated;
     public bool CanRestartAsAdmin => !IsElevated;
@@ -22,7 +20,13 @@ public sealed partial class UpdatesViewModel : ObservableObject
     public ObservableCollection<PackageUpdateInfo> Updates { get; } = [];
     public event Action<int>? UpdateCountChanged;
 
-    public UpdatesViewModel(PackageOrchestrator orchestrator, IDialogService dialogService, IShellService shell)
+    public UpdatesViewModel(
+        PackageOrchestrator orchestrator,
+        IDialogService dialogService,
+        IShellService shell,
+        PackageOperations operations,
+        AuditLogger auditLogger)
+        : base(operations, auditLogger)
     {
         _orchestrator = orchestrator;
         _dialogService = dialogService;
@@ -41,115 +45,72 @@ public sealed partial class UpdatesViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task CheckUpdatesAsync(CancellationToken cancellationToken)
+    private Task CheckUpdatesAsync() => RunAsync("Updates.StatusCheckFailed", async () =>
     {
-        IsBusy = true;
         StatusText = HangarLocalizer.Get("Updates.StatusChecking");
-        try
+        var items = await _orchestrator.CheckAllUpdatesAsync();
+        Updates.Clear();
+        foreach (var u in items)
         {
-            var items = await _orchestrator.CheckAllUpdatesAsync(cancellationToken: cancellationToken);
-            Updates.Clear();
-            foreach (var u in items)
-            {
-                Updates.Add(u);
-            }
+            Updates.Add(u);
+        }
 
-            StatusText = Updates.Count == 0
-                ? HangarLocalizer.Get("Updates.StatusUpToDate")
-                : HangarLocalizer.Format("Updates.StatusFound", Updates.Count);
-        }
-        catch (Exception ex)
-        {
-            StatusText = HangarLocalizer.Format("Updates.StatusCheckFailed", ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+        StatusText = Updates.Count == 0
+            ? HangarLocalizer.Get("Updates.StatusUpToDate")
+            : HangarLocalizer.Format("Updates.StatusFound", Updates.Count);
+    });
 
     [RelayCommand]
-    private async Task UpgradeSingleAsync(PackageUpdateInfo? item, CancellationToken cancellationToken)
+    private Task UpgradeSingleAsync(PackageUpdateInfo item) =>
+        RunOperationAsync("Updates.StatusUpgradeFailed", () => UpgradeAsync(item));
+
+    private async Task UpgradeAsync(PackageUpdateInfo item)
     {
-        if (item is null)
-        {
-            return;
-        }
-
-        IsBusy = true;
         StatusText = HangarLocalizer.Format("Updates.StatusUpgrading", item.DisplayName, item.InstalledVersion, item.AvailableVersion);
-        try
+        var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
+        var request = new PackageUpgradeRequest
         {
-            var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
-            var res = await _orchestrator.UpgradeAsync(item.Provider, new PackageUpgradeRequest
-            {
-                PackageId = item.PackageId,
-                Source = item.Source,
-                ConfirmedMotwRemoval = true
-            }, progress, cancellationToken);
+            PackageId = item.PackageId,
+            Source = item.Source,
+            ConfirmedMotwRemoval = true
+        };
+        var res = await _orchestrator.UpgradeAsync(item.Provider, request, progress);
 
-            if (res.DeferredSwap && res.LockingProcesses is { Count: > 0 })
-            {
-                bool closeNow = await _dialogService.ConfirmCloseLockingProcessesAsync(item.DisplayName, res.LockingProcesses);
-                if (closeNow)
-                {
-                    res = await _orchestrator.UpgradeAsync(item.Provider, new PackageUpgradeRequest
-                    {
-                        PackageId = item.PackageId,
-                        Source = item.Source,
-                        ForceCloseLockingProcesses = true,
-                        ConfirmedMotwRemoval = true
-                    }, progress, cancellationToken);
-                }
-            }
-
-            if (!res.Succeeded && item.Provider == PackageProviderKind.WinGet)
-            {
-                bool retryInteractive = await _dialogService.ConfirmInteractiveWinGetRetryAsync(
-                    item.DisplayName,
-                    res.Message ?? "InstallError");
-                if (retryInteractive)
-                {
-                    res = await _orchestrator.UpgradeAsync(item.Provider, new PackageUpgradeRequest
-                    {
-                        PackageId = item.PackageId,
-                        Source = item.Source,
-                        Interactive = true,
-                        ConfirmedMotwRemoval = true
-                    }, progress, cancellationToken);
-                }
-            }
-
-            StatusText = res.Message ?? HangarLocalizer.Get("Updates.StatusUpgradeDone");
-            if (res.Succeeded && !res.DeferredSwap)
-            {
-                Updates.Remove(item);
-            }
+        if (res.DeferredSwap && res.LockingProcesses is { Count: > 0 } &&
+            await _dialogService.ConfirmCloseLockingProcessesAsync(item.DisplayName, res.LockingProcesses))
+        {
+            res = await _orchestrator.UpgradeAsync(item.Provider, request with { ForceCloseLockingProcesses = true }, progress);
         }
-        finally
+
+        if (!res.Succeeded &&
+            item.Provider == PackageProviderKind.WinGet &&
+            await _dialogService.ConfirmInteractiveWinGetRetryAsync(item.DisplayName, res.Message ?? "InstallError"))
         {
-            IsBusy = false;
+            res = await _orchestrator.UpgradeAsync(item.Provider, request with { Interactive = true }, progress);
+        }
+
+        StatusText = res.Message ?? HangarLocalizer.Get("Updates.StatusUpgradeDone");
+        if (res.Succeeded && !res.DeferredSwap)
+        {
+            Updates.Remove(item);
         }
     }
 
     [RelayCommand]
-    private void RestartAsAdmin()
+    private Task RestartAsAdminAsync() => RunOperationAsync("Privilege.Failed", () =>
     {
         StatusText = ElevationText.ForFailure(_shell.RestartAsAdministrator("updates", autoUpgradeWinGet: false)) ?? StatusText;
-    }
+        return Task.CompletedTask;
+    });
 
-    public async Task RunPostElevationUpgradeAllAsync(CancellationToken cancellationToken = default)
+    public async Task RunPostElevationUpgradeAllAsync()
     {
-        await CheckUpdatesAsync(cancellationToken);
-        var snapshot = Updates.Where(u => !u.IsPinned).ToList();
-        foreach (var item in snapshot)
-        {
-            await UpgradeSingleAsync(item, cancellationToken);
-        }
+        await CheckUpdatesAsync();
+        await RunOperationAsync("Updates.StatusUpgradeFailed", () => UpgradeEachAsync(Updates.Where(u => !u.IsPinned).ToList()));
     }
 
     [RelayCommand]
-    private async Task UpgradeAllAsync(CancellationToken cancellationToken)
+    private async Task UpgradeAllAsync()
     {
         var snapshot = Updates.Where(u => !u.IsPinned).ToList();
         if (snapshot.Count == 0)
@@ -157,25 +118,33 @@ public sealed partial class UpdatesViewModel : ObservableObject
             return;
         }
 
-        int winGetCount = snapshot.Count(u => u.Provider == PackageProviderKind.WinGet);
-        if (!IsElevated && winGetCount > 0)
+        await RunOperationAsync("Updates.StatusUpgradeFailed", async () =>
         {
-            var choice = await _dialogService.ConfirmElevateForWinGetUpdatesAsync(winGetCount);
-            if (choice == BatchElevationChoice.Cancel)
+            int winGetCount = snapshot.Count(u => u.Provider == PackageProviderKind.WinGet);
+            if (!IsElevated && winGetCount > 0)
             {
-                return;
+                var choice = await _dialogService.ConfirmElevateForWinGetUpdatesAsync(winGetCount);
+                if (choice == BatchElevationChoice.Cancel)
+                {
+                    return;
+                }
+
+                if (choice == BatchElevationChoice.RestartAsAdmin)
+                {
+                    StatusText = ElevationText.ForFailure(_shell.RestartAsAdministrator("updates", autoUpgradeWinGet: true)) ?? StatusText;
+                    return;
+                }
             }
 
-            if (choice == BatchElevationChoice.RestartAsAdmin)
-            {
-                StatusText = ElevationText.ForFailure(_shell.RestartAsAdministrator("updates", autoUpgradeWinGet: true)) ?? StatusText;
-                return;
-            }
-        }
+            await UpgradeEachAsync(snapshot);
+        });
+    }
 
-        foreach (var item in snapshot)
+    private async Task UpgradeEachAsync(IReadOnlyList<PackageUpdateInfo> items)
+    {
+        foreach (var item in items)
         {
-            await UpgradeSingleAsync(item, cancellationToken);
+            await UpgradeAsync(item);
         }
     }
 }

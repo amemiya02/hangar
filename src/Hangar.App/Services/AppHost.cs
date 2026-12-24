@@ -26,6 +26,7 @@ public static class AppHost
         services.AddSingleton<SystemTrayService>();
 
         // ViewModels
+        services.AddSingleton<PackageOperations>();
         services.AddSingleton<CatalogViewModel>();
         services.AddSingleton<InstalledViewModel>();
         services.AddSingleton<UpdatesViewModel>();

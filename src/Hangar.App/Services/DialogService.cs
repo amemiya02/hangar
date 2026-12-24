@@ -5,9 +5,27 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Hangar.App.Services;
 
-public sealed class DialogService : IDialogService
+public sealed class DialogService : IDialogService, IDisposable
 {
+    // WinUI throws when a second dialog opens while one is shown.
+    private readonly SemaphoreSlim _oneAtATime = new(1, 1);
+
     public XamlRoot? XamlRoot { get; set; }
+
+    public void Dispose() => _oneAtATime.Dispose();
+
+    private async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
+    {
+        await _oneAtATime.WaitAsync();
+        try
+        {
+            return await dialog.ShowAsync();
+        }
+        finally
+        {
+            _oneAtATime.Release();
+        }
+    }
 
     public async Task<bool> ConfirmMotwRemovalAsync(string packageName, string? sourceDescription = null)
     {
@@ -30,7 +48,7 @@ public sealed class DialogService : IDialogService
             DefaultButton = ContentDialogButton.Primary
         };
 
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
     public async Task<bool> ConfirmCloseLockingProcessesAsync(string appName, IReadOnlyList<string> processes)
@@ -50,7 +68,7 @@ public sealed class DialogService : IDialogService
             DefaultButton = ContentDialogButton.Close
         };
 
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
     public async Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount)
@@ -71,7 +89,7 @@ public sealed class DialogService : IDialogService
             DefaultButton = ContentDialogButton.Primary
         };
 
-        return await dialog.ShowAsync() switch
+        return await ShowAsync(dialog) switch
         {
             ContentDialogResult.Primary => BatchElevationChoice.RestartAsAdmin,
             ContentDialogResult.Secondary => BatchElevationChoice.ContinueStandard,
@@ -96,7 +114,7 @@ public sealed class DialogService : IDialogService
             DefaultButton = ContentDialogButton.Primary
         };
 
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
     public async Task ShowMessageAsync(string title, string message)
@@ -114,6 +132,6 @@ public sealed class DialogService : IDialogService
             CloseButtonText = HangarLocalizer.Get("Dialog.Ok")
         };
 
-        await dialog.ShowAsync();
+        await ShowAsync(dialog);
     }
 }

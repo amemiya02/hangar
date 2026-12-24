@@ -5,10 +5,11 @@ using Hangar.Core.Declarative;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
+using Hangar.Core.Persistence;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class RehydrationViewModel : ObservableObject
+public sealed partial class RehydrationViewModel : PageViewModel
 {
     private readonly PackageOrchestrator _orchestrator;
     private readonly RehydrationEngine _rehydrationEngine;
@@ -16,9 +17,7 @@ public sealed partial class RehydrationViewModel : ObservableObject
 
     [ObservableProperty] public partial string ManifestPath { get; set; }
     [ObservableProperty] public partial string ManifestToml { get; set; } = string.Empty;
-    [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial double ProgressPercent { get; set; }
-    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
     public ObservableCollection<RehydrationAction> PlannedActions { get; } = [];
     public ObservableCollection<string> ExecutionLog { get; } = [];
@@ -27,7 +26,10 @@ public sealed partial class RehydrationViewModel : ObservableObject
         PackageOrchestrator orchestrator,
         RehydrationEngine rehydrationEngine,
         HangarPaths paths,
-        IDialogService dialogService)
+        IDialogService dialogService,
+        PackageOperations operations,
+        AuditLogger auditLogger)
+        : base(operations, auditLogger)
     {
         _orchestrator = orchestrator;
         _rehydrationEngine = rehydrationEngine;
@@ -44,90 +46,60 @@ public sealed partial class RehydrationViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ExportCurrentMachineAsync(CancellationToken cancellationToken)
+    private Task ExportCurrentMachineAsync() => RunAsync("Rehydration.StatusExportFailed", async () =>
     {
-        IsBusy = true;
         StatusText = HangarLocalizer.Get("Rehydration.StatusExporting");
-        try
-        {
-            var manifest = await _orchestrator.ExportManifestAsync(includeLiveExternalProviders: true, cancellationToken: cancellationToken);
-            ManifestToml = HangarTomlSerializer.Serialize(manifest);
-            await HangarTomlSerializer.WriteFileAsync(ManifestPath, manifest, cancellationToken);
-            StatusText = HangarLocalizer.Format("Rehydration.StatusExported", ManifestPath);
-        }
-        catch (Exception ex)
-        {
-            StatusText = HangarLocalizer.Format("Rehydration.StatusExportFailed", ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+        var manifest = await _orchestrator.ExportManifestAsync(includeLiveExternalProviders: true);
+        ManifestToml = HangarTomlSerializer.Serialize(manifest);
+        await HangarTomlSerializer.WriteFileAsync(ManifestPath, manifest);
+        StatusText = HangarLocalizer.Format("Rehydration.StatusExported", ManifestPath);
+    });
 
     [RelayCommand]
-    private async Task ComputeDiffAsync(CancellationToken cancellationToken)
+    private Task ComputeDiffAsync() => RunAsync("Rehydration.StatusDiffFailed", async () =>
     {
         if (string.IsNullOrWhiteSpace(ManifestToml))
         {
-            if (File.Exists(ManifestPath))
-            {
-                ManifestToml = await File.ReadAllTextAsync(ManifestPath, cancellationToken);
-            }
-            else
+            if (!File.Exists(ManifestPath))
             {
                 StatusText = HangarLocalizer.Get("Rehydration.StatusEmptyEditor");
                 return;
             }
+
+            ManifestToml = await File.ReadAllTextAsync(ManifestPath);
         }
 
-        IsBusy = true;
-        try
-        {
-            var manifest = HangarTomlSerializer.Parse(ManifestToml);
-            var plan = await _rehydrationEngine.PlanAsync(manifest, includeLiveExternalProviders: true, cancellationToken);
+        var manifest = HangarTomlSerializer.Parse(ManifestToml);
+        var plan = await _rehydrationEngine.PlanAsync(manifest, includeLiveExternalProviders: true);
 
-            PlannedActions.Clear();
-            foreach (var action in plan.Actions)
-            {
-                PlannedActions.Add(action);
-            }
+        PlannedActions.Clear();
+        foreach (var action in plan.Actions)
+        {
+            PlannedActions.Add(action);
+        }
 
-            StatusText = plan.HasChanges
-                ? HangarLocalizer.Format("Rehydration.StatusDiffChanges", plan.Actions.Count, plan.UnchangedPackageKeys.Count)
-                : HangarLocalizer.Format("Rehydration.StatusDiffConverged", plan.UnchangedPackageKeys.Count);
-        }
-        catch (Exception ex)
-        {
-            StatusText = HangarLocalizer.Format("Rehydration.StatusDiffFailed", ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+        StatusText = plan.HasChanges
+            ? HangarLocalizer.Format("Rehydration.StatusDiffChanges", plan.Actions.Count, plan.UnchangedPackageKeys.Count)
+            : HangarLocalizer.Format("Rehydration.StatusDiffConverged", plan.UnchangedPackageKeys.Count);
+    });
 
     [RelayCommand]
-    private async Task ApplyManifestAsync(CancellationToken cancellationToken)
+    private async Task ApplyManifestAsync()
     {
         if (string.IsNullOrWhiteSpace(ManifestToml))
         {
             return;
         }
 
-        bool confirmed = await _dialogService.ConfirmMotwRemovalAsync(
-            HangarLocalizer.Get("Rehydration.ConfirmTarget"),
-            ManifestPath);
-        if (!confirmed)
+        await RunOperationAsync("Rehydration.StatusError", async () =>
         {
-            return;
-        }
+            if (!await _dialogService.ConfirmMotwRemovalAsync(HangarLocalizer.Get("Rehydration.ConfirmTarget"), ManifestPath))
+            {
+                return;
+            }
 
-        IsBusy = true;
-        ProgressPercent = 0;
-        ExecutionLog.Clear();
-        try
-        {
+            ProgressPercent = 0;
+            ExecutionLog.Clear();
             var manifest = HangarTomlSerializer.Parse(ManifestToml);
             var progress = new Progress<RehydrationProgress>(p =>
             {
@@ -140,8 +112,7 @@ public sealed partial class RehydrationViewModel : ObservableObject
                 manifest,
                 confirmedMotwRemoval: true,
                 includeLiveExternalProviders: true,
-                progress: progress,
-                cancellationToken: cancellationToken);
+                progress: progress);
 
             ProgressPercent = 100;
             StatusText = HangarLocalizer.Format(
@@ -149,14 +120,6 @@ public sealed partial class RehydrationViewModel : ObservableObject
                 summary.TotalDuration.TotalSeconds,
                 summary.SucceededCount,
                 summary.FailedCount);
-        }
-        catch (Exception ex)
-        {
-            StatusText = HangarLocalizer.Format("Rehydration.StatusError", ex.Message);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        });
     }
 }

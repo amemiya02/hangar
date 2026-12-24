@@ -51,6 +51,7 @@ public abstract class AppTestBase : IAsyncLifetime
         services.AddSingleton<IDialogService>(Dialogs);
         services.AddSingleton<IShellService>(Shell);
         services.AddSingleton<ITokenStore>(Tokens);
+        services.AddSingleton<PackageOperations>();
         services.AddSingleton<CatalogViewModel>();
         services.AddSingleton<InstalledViewModel>();
         services.AddSingleton<UpdatesViewModel>();

@@ -31,7 +31,7 @@ public sealed partial class CatalogPage : Page
 
     private void InstallButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: PackageSearchResult item })
+        if (sender is FrameworkElement { Tag: PackageSearchResult item } && ViewModel.InstallPackageCommand.CanExecute(item))
         {
             ViewModel.InstallPackageCommand.Execute(item);
         }

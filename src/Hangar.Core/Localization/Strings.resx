@@ -347,4 +347,11 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Cli.PortableDirCurrent" xml:space="preserve"><value>Portable apps directory: {0}</value></data>
   <data name="Cli.PortableDirSaved" xml:space="preserve"><value>Saved portable apps directory: {0}</value></data>
   <data name="Cli.PortableDirReset" xml:space="preserve"><value>Reset portable apps directory to default: {0}</value></data>
+
+  <!-- T8: app core -->
+  <data name="Common.OperationRunning" xml:space="preserve"><value>Another package operation is still running. Wait until it has finished.</value></data>
+  <data name="Installed.StatusRollbackFailed" xml:space="preserve"><value>The version could not be activated: {0}</value></data>
+  <data name="Updates.StatusUpgradeFailed" xml:space="preserve"><value>Upgrade failed: {0}</value></data>
+  <data name="Portable.AdoptFailed" xml:space="preserve"><value>The folder could not be scanned or adopted: {0}</value></data>
+  <data name="Settings.StatusFailed" xml:space="preserve"><value>Settings could not be read or changed: {0}</value></data>
 </root>

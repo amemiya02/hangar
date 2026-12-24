@@ -10,7 +10,7 @@ using Hangar.Core.Security;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class SettingsViewModel : ObservableObject
+public sealed partial class SettingsViewModel : PageViewModel
 {
     private readonly HangarPaths _paths;
     private readonly HangarRepository _repository;
@@ -36,7 +36,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial string MirrorPrefix { get; set; } = string.Empty;
     [ObservableProperty] public partial string DefenderStatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial string PrivilegeStatusText { get; set; } = string.Empty;
-    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
     public bool IsElevated => _shell.IsElevated;
     public bool CanRestartAsAdmin => !IsElevated;
@@ -50,7 +49,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         ITokenStore tokens,
         DefenderScanner defenderScanner,
         SelfUpdateService selfUpdateService,
-        IShellService shell)
+        IShellService shell,
+        PackageOperations operations,
+        AuditLogger auditLogger)
+        : base(operations, auditLogger)
     {
         _paths = paths;
         _repository = repository;
@@ -72,7 +74,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        _ = ApplyLanguagePreferenceAsync(value.Value);
+        _ = RunAsync("Settings.StatusFailed", () => ApplyLanguagePreferenceAsync(value.Value));
     }
 
     private async Task ApplyLanguagePreferenceAsync(string languageCode)
@@ -137,21 +139,19 @@ public sealed partial class SettingsViewModel : ObservableObject
         : HangarLocalizer.Format("Settings.AppUpdateUpToDate", check.CurrentVersion, check.LatestVersion);
 
     [RelayCommand]
-    private async Task CheckAppUpdateAsync(CancellationToken cancellationToken)
+    private Task CheckAppUpdateAsync() =>
+        RunAsync("Settings.AppUpdateCheckFailed", CheckForAppUpdateAsync, text => AppUpdateStatus = text);
+
+    private async Task CheckForAppUpdateAsync()
     {
         IsCheckingAppUpdate = true;
+        IsAppUpdateAvailable = false;
         AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateChecking", SelfUpdateService.DefaultRepository);
         try
         {
-            var check = await _selfUpdateService.CheckForUpdateAsync(cancellationToken: cancellationToken);
-            _lastAppUpdateCheck = check;
-            IsAppUpdateAvailable = check.IsUpdateAvailable;
-            AppUpdateStatus = DescribeAppUpdate(check);
-        }
-        catch (Exception ex)
-        {
-            IsAppUpdateAvailable = false;
-            AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateCheckFailed", ex.Message);
+            _lastAppUpdateCheck = await _selfUpdateService.CheckForUpdateAsync();
+            IsAppUpdateAvailable = _lastAppUpdateCheck.IsUpdateAvailable;
+            AppUpdateStatus = DescribeAppUpdate(_lastAppUpdateCheck);
         }
         finally
         {
@@ -160,11 +160,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ApplyAppUpdateAndRestartAsync(CancellationToken cancellationToken)
+    private Task ApplyAppUpdateAndRestartAsync() => RunOperationAsync("Settings.AppUpdateFailed", async () =>
     {
         if (_lastAppUpdateCheck is null || !_lastAppUpdateCheck.IsUpdateAvailable)
         {
-            await CheckAppUpdateAsync(cancellationToken);
+            await CheckForAppUpdateAsync();
             if (_lastAppUpdateCheck is null || !_lastAppUpdateCheck.IsUpdateAvailable)
             {
                 return;
@@ -178,8 +178,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             var result = await _selfUpdateService.DownloadStageAndLaunchUpdaterAsync(
                 _lastAppUpdateCheck,
                 relaunchExecutableOverride: Environment.ProcessPath,
-                progress: progress,
-                cancellationToken: cancellationToken);
+                progress: progress);
 
             AppUpdateStatus = result.Message;
             if (result.Succeeded && result.RestartRequired)
@@ -187,30 +186,26 @@ public sealed partial class SettingsViewModel : ObservableObject
                 _shell.RestartForSelfUpdate();
             }
         }
-        catch (Exception ex)
-        {
-            AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateFailed", ex.Message);
-        }
         finally
         {
             IsCheckingAppUpdate = false;
         }
-    }
+    }, text => AppUpdateStatus = text);
 
     [RelayCommand]
-    private async Task LoadAsync(CancellationToken cancellationToken)
+    private Task LoadAsync() => RunAsync("Settings.StatusFailed", LoadSettingsAsync);
+
+    private async Task LoadSettingsAsync()
     {
         RefreshLocalizedLabels(resetStatuses: false);
 
-        ProxyUrl = await _repository.GetProviderSettingAsync("network", "proxy_url", cancellationToken) ?? string.Empty;
-        MirrorPrefix = await _repository.GetProviderSettingAsync("network", "mirror_prefix", cancellationToken) ?? string.Empty;
-        string? customAppsDir = await _repository.GetProviderSettingAsync(
+        ProxyUrl = await _repository.GetProviderSettingAsync("network", "proxy_url") ?? string.Empty;
+        MirrorPrefix = await _repository.GetProviderSettingAsync("network", "mirror_prefix") ?? string.Empty;
+        CustomPortableDirInput = await _repository.GetProviderSettingAsync(
             HangarPaths.SettingsProviderKey,
-            HangarPaths.SettingsAppsDirectoryKey,
-            cancellationToken);
-        CustomPortableDirInput = customAppsDir ?? string.Empty;
+            HangarPaths.SettingsAppsDirectoryKey) ?? string.Empty;
 
-        var logs = await _repository.GetRecentAuditLogsAsync(50, cancellationToken);
+        var logs = await _repository.GetRecentAuditLogsAsync(50);
         RecentAuditLogs.Clear();
         foreach (var l in logs)
         {
@@ -219,7 +214,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SaveGitHubTokenAsync(CancellationToken cancellationToken)
+    private Task SaveGitHubTokenAsync() => RunAsync("Settings.StatusFailed", async () =>
     {
         if (string.IsNullOrWhiteSpace(GitHubTokenInput))
         {
@@ -229,19 +224,19 @@ public sealed partial class SettingsViewModel : ObservableObject
         _tokens.Store(CredentialVaultService.GitHubTargetName, GitHubTokenInput.Trim());
         GitHubTokenInput = string.Empty;
         StatusText = HangarLocalizer.Get("Settings.StatusSavedGitHubToken");
-        await LoadAsync(cancellationToken);
-    }
+        await LoadSettingsAsync();
+    });
 
     [RelayCommand]
-    private async Task DeleteGitHubTokenAsync(CancellationToken cancellationToken)
+    private Task DeleteGitHubTokenAsync() => RunAsync("Settings.StatusFailed", async () =>
     {
         _tokens.Delete(CredentialVaultService.GitHubTargetName);
         StatusText = HangarLocalizer.Get("Settings.StatusRemovedGitHubToken");
-        await LoadAsync(cancellationToken);
-    }
+        await LoadSettingsAsync();
+    });
 
     [RelayCommand]
-    private async Task SaveGitLabTokenAsync(CancellationToken cancellationToken)
+    private Task SaveGitLabTokenAsync() => RunAsync("Settings.StatusFailed", async () =>
     {
         if (string.IsNullOrWhiteSpace(GitLabTokenInput))
         {
@@ -251,41 +246,41 @@ public sealed partial class SettingsViewModel : ObservableObject
         _tokens.Store(CredentialVaultService.GitLabTargetName, GitLabTokenInput.Trim());
         GitLabTokenInput = string.Empty;
         StatusText = HangarLocalizer.Get("Settings.StatusSavedGitLabToken");
-        await LoadAsync(cancellationToken);
-    }
+        await LoadSettingsAsync();
+    });
 
     [RelayCommand]
-    private async Task DeleteGitLabTokenAsync(CancellationToken cancellationToken)
+    private Task DeleteGitLabTokenAsync() => RunAsync("Settings.StatusFailed", async () =>
     {
         _tokens.Delete(CredentialVaultService.GitLabTargetName);
         StatusText = HangarLocalizer.Get("Settings.StatusRemovedGitLabToken");
-        await LoadAsync(cancellationToken);
-    }
+        await LoadSettingsAsync();
+    });
 
     [RelayCommand]
-    private async Task SaveNetworkSettingsAsync(CancellationToken cancellationToken)
+    private Task SaveNetworkSettingsAsync() => RunAsync("Settings.StatusFailed", async () =>
     {
-        await _repository.SetProviderSettingAsync("network", "proxy_url", ProxyUrl.Trim(), cancellationToken);
-        await _repository.SetProviderSettingAsync("network", "mirror_prefix", MirrorPrefix.Trim(), cancellationToken);
+        await _repository.SetProviderSettingAsync("network", "proxy_url", ProxyUrl.Trim());
+        await _repository.SetProviderSettingAsync("network", "mirror_prefix", MirrorPrefix.Trim());
         StatusText = HangarLocalizer.Get("Settings.StatusSavedNetwork");
-    }
+    });
 
     [RelayCommand]
-    private void EnsureShimsInPath()
+    private Task EnsureShimsInPathAsync() => RunAsync("Settings.StatusFailed", () =>
     {
-        bool changed = _shell.EnsureShimsInUserPath();
-        StatusText = changed
-            ? HangarLocalizer.Format("Settings.StatusPathAdded", UserPathManager.CanonicalShimsToken)
-            : HangarLocalizer.Format("Settings.StatusPathAlreadySet", UserPathManager.CanonicalShimsToken);
-    }
+        StatusText = HangarLocalizer.Format(
+            _shell.EnsureShimsInUserPath() ? "Settings.StatusPathAdded" : "Settings.StatusPathAlreadySet",
+            UserPathManager.CanonicalShimsToken);
+        return Task.CompletedTask;
+    });
 
     [RelayCommand]
-    private async Task SavePortableDirectoryAsync(CancellationToken cancellationToken)
+    private Task SavePortableDirectoryAsync() => RunAsync("Settings.StatusFailed", async () =>
     {
         string raw = CustomPortableDirInput.Trim();
-        if (string.IsNullOrWhiteSpace(raw))
+        if (raw.Length == 0)
         {
-            await ResetPortableDirectoryAsync(cancellationToken);
+            await UseDefaultPortableDirectoryAsync();
             return;
         }
 
@@ -294,29 +289,30 @@ public sealed partial class SettingsViewModel : ObservableObject
         await _repository.SetProviderSettingAsync(
             HangarPaths.SettingsProviderKey,
             HangarPaths.SettingsAppsDirectoryKey,
-            full,
-            cancellationToken);
+            full);
         _paths.SetCustomAppsDirectory(full);
         CustomPortableDirInput = _paths.AppsDirectory;
         StatusText = HangarLocalizer.Format("Settings.StatusPortableDirSaved", _paths.AppsDirectory);
-    }
+    });
 
     [RelayCommand]
-    private async Task ResetPortableDirectoryAsync(CancellationToken cancellationToken)
+    private Task ResetPortableDirectoryAsync() => RunAsync("Settings.StatusFailed", UseDefaultPortableDirectoryAsync);
+
+    private async Task UseDefaultPortableDirectoryAsync()
     {
         await _repository.SetProviderSettingAsync(
             HangarPaths.SettingsProviderKey,
             HangarPaths.SettingsAppsDirectoryKey,
-            string.Empty,
-            cancellationToken);
+            string.Empty);
         _paths.SetCustomAppsDirectory(null);
         CustomPortableDirInput = string.Empty;
         StatusText = HangarLocalizer.Format("Settings.StatusPortableDirReset", _paths.AppsDirectory);
     }
 
     [RelayCommand]
-    private void RestartAsAdmin()
+    private Task RestartAsAdminAsync() => RunOperationAsync("Privilege.Failed", () =>
     {
         StatusText = ElevationText.ForFailure(_shell.RestartAsAdministrator("settings", autoUpgradeWinGet: false)) ?? StatusText;
-    }
+        return Task.CompletedTask;
+    });
 }

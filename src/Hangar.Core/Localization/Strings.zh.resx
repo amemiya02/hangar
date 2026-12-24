@@ -347,4 +347,11 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Cli.PortableDirCurrent" xml:space="preserve"><value>当前便携软件目录：{0}</value></data>
   <data name="Cli.PortableDirSaved" xml:space="preserve"><value>已保存便携软件目录：{0}</value></data>
   <data name="Cli.PortableDirReset" xml:space="preserve"><value>已恢复默认便携软件目录：{0}</value></data>
+
+  <!-- T8: app core -->
+  <data name="Common.OperationRunning" xml:space="preserve"><value>另一个软件包操作仍在进行，请等待其完成。</value></data>
+  <data name="Installed.StatusRollbackFailed" xml:space="preserve"><value>无法启用该版本：{0}</value></data>
+  <data name="Updates.StatusUpgradeFailed" xml:space="preserve"><value>升级失败：{0}</value></data>
+  <data name="Portable.AdoptFailed" xml:space="preserve"><value>无法扫描或接管该文件夹：{0}</value></data>
+  <data name="Settings.StatusFailed" xml:space="preserve"><value>无法读取或更改设置：{0}</value></data>
 </root>
