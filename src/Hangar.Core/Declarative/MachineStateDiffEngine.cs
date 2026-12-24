@@ -46,6 +46,8 @@ public sealed record RehydrationPlan(
 /// </summary>
 public sealed class MachineStateDiffEngine
 {
+    private const string ScoopCompanionPrefix = "scoop-";
+
     public RehydrationPlan ComputeDiff(HangarManifest desired, MachineStateSnapshot actual)
     {
         ArgumentNullException.ThrowIfNull(desired);
@@ -152,6 +154,11 @@ public sealed class MachineStateDiffEngine
         // 3. Portable / GitHub / GitLab apps
         foreach (var spec in desired.Portable)
         {
+            if (IsStaleScoopCompanionEntry(spec))
+            {
+                continue;
+            }
+
             string sanitizedId = PackageKey.SanitizePortableAppId(spec.Id);
             var installed =
                 FindInstalled(actualByComposite, actualByProviderAndId, PackageProviderKind.Portable, spec.Id, spec.Source)
@@ -211,15 +218,17 @@ public sealed class MachineStateDiffEngine
         }
 
         // 4. Unmanaged packages (installed on machine but absent from hangar.toml)
+        var scoopCompanionKeys = GetScoopCompanionKeys(actual);
         var unmanaged = actual.InstalledPackages
-            .Where(p => !matchedActualIds.Contains(p.Id))
+            .Where(p => !matchedActualIds.Contains(p.Id) && !scoopCompanionKeys.Contains(p.Id))
             .OrderBy(p => p.Provider)
             .ThenBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         if (desired.Settings.PruneUnmanagedPackages)
         {
-            foreach (var extra in unmanaged)
+            // Packages that export cannot declare must not be pruned, or export followed by apply would remove them.
+            foreach (var extra in unmanaged.Where(p => !IsSystemRegisteredProgram(p) && !IsLocalOnlyPortable(p)))
             {
                 actions.Add(new RehydrationAction
                 {
@@ -258,9 +267,15 @@ public sealed class MachineStateDiffEngine
         var winget = new List<WinGetManifestPackage>();
         var scoop = new List<ScoopManifestPackage>();
         var portable = new List<PortableManifestPackage>();
+        var scoopCompanionKeys = GetScoopCompanionKeys(snapshot);
 
         foreach (var pkg in snapshot.InstalledPackages)
         {
+            if (scoopCompanionKeys.Contains(pkg.Id) || IsSystemRegisteredProgram(pkg) || IsLocalOnlyPortable(pkg))
+            {
+                continue;
+            }
+
             switch (pkg.Provider)
             {
                 case PackageProviderKind.WinGet:
@@ -299,7 +314,7 @@ public sealed class MachineStateDiffEngine
                     portable.Add(new PortableManifestPackage
                     {
                         Id = pkg.PackageId,
-                        Repo = pkg.RepoUrl ?? pkg.PackageId,
+                        Repo = pkg.RepoUrl!,
                         Source = string.IsNullOrWhiteSpace(pkg.Source) ? "github" : pkg.Source,
                         Version = pkg.PinnedVersion,
                         AssetMatch = pkg.AssetMatchRule,
@@ -323,6 +338,48 @@ public sealed class MachineStateDiffEngine
             Portable = portable
         };
     }
+
+    /// <summary>
+    /// Portable apps that <see cref="ExportFromSnapshot"/> leaves out because no repository or URL is known to install them from.
+    /// </summary>
+    public static IReadOnlyList<InstalledPackageRecord> GetLocalOnlyPackages(MachineStateSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var scoopCompanionKeys = GetScoopCompanionKeys(snapshot);
+        return snapshot.InstalledPackages
+            .Where(p => IsLocalOnlyPortable(p) && !scoopCompanionKeys.Contains(p.Id))
+            .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static bool IsLocalOnlyPortable(InstalledPackageRecord pkg) =>
+        pkg.Provider == PackageProviderKind.Portable && string.IsNullOrWhiteSpace(pkg.RepoUrl);
+
+    /// <summary>Entries WinGet lists from Add/Remove Programs or MSIX registrations; no catalog can reinstall them.</summary>
+    private static bool IsSystemRegisteredProgram(InstalledPackageRecord pkg) =>
+        pkg.Provider == PackageProviderKind.WinGet &&
+        (pkg.PackageId.StartsWith(@"ARP\", StringComparison.OrdinalIgnoreCase) ||
+         pkg.PackageId.StartsWith(@"MSIX\", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Keys of the portable rows that hold the files of Scoop apps installed by Hangar ("scoop-{name}" in the same bucket).
+    /// The Scoop row stands for both, and uninstalling it removes both.
+    /// </summary>
+    private static HashSet<string> GetScoopCompanionKeys(MachineStateSnapshot snapshot) =>
+        snapshot.InstalledPackages
+            .Where(p => p.Provider == PackageProviderKind.Scoop)
+            .Select(p => PackageKey.Create(
+                PackageProviderKind.Portable,
+                PackageKey.SanitizePortableAppId(ScoopCompanionPrefix + p.PackageId),
+                p.Source))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Exports up to v0.1.2 also wrote the companion row as [[portable]] with its own ID as repository, which can never be installed.
+    /// </summary>
+    private static bool IsStaleScoopCompanionEntry(PortableManifestPackage spec) =>
+        spec.Id.StartsWith(ScoopCompanionPrefix, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(spec.Repo, spec.Id, StringComparison.OrdinalIgnoreCase);
 
     private static bool HasPortableMetadataDrift(
         PortableManifestPackage desired,

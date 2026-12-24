@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 using Hangar.Core.Declarative;
 using Hangar.Core.Domain;
 using Hangar.Core.Persistence;
@@ -43,7 +45,8 @@ public sealed class RehydrationEngine(
     HangarRepository repository,
     AuditLogger auditLogger,
     ShimManager shimManager,
-    ShellLinkService shellLinkService)
+    ShellLinkService shellLinkService,
+    string wingetExecutable = "winget.exe")
 {
     public async Task<RehydrationPlan> PlanAsync(
         HangarManifest desired,
@@ -66,6 +69,15 @@ public sealed class RehydrationEngine(
         var totalSw = Stopwatch.StartNew();
 
         var plan = await PlanAsync(desired, includeLiveExternalProviders, cancellationToken);
+        if (desired.UnknownKeys.Count > 0)
+        {
+            progress?.Report(new RehydrationProgress(
+                0,
+                plan.Actions.Count,
+                "hangar.toml",
+                $"Ignored unknown keys: {string.Join(", ", desired.UnknownKeys)}"));
+        }
+
         if (!plan.HasChanges)
         {
             await auditLogger.RecordAsync(
@@ -93,7 +105,7 @@ public sealed class RehydrationEngine(
             {
                 var itemResult = await ExecuteActionWithRetryAsync(
                     action,
-                    desired.Settings,
+                    desired,
                     confirmedMotwRemoval,
                     maxRetries,
                     cancellationToken);
@@ -119,7 +131,7 @@ public sealed class RehydrationEngine(
         {
             var itemResult = await ExecuteActionWithRetryAsync(
                 dscAction,
-                desired.Settings,
+                desired,
                 confirmedMotwRemoval,
                 maxRetries: 1,
                 cancellationToken);
@@ -160,7 +172,7 @@ public sealed class RehydrationEngine(
 
     private async Task<RehydrationItemResult> ExecuteActionWithRetryAsync(
         RehydrationAction action,
-        HangarManifestSettings settings,
+        HangarManifest desired,
         bool confirmedMotwRemoval,
         int maxRetries,
         CancellationToken cancellationToken)
@@ -173,7 +185,7 @@ public sealed class RehydrationEngine(
         {
             try
             {
-                var outcome = await ExecuteSingleActionAsync(action, settings, confirmedMotwRemoval, cancellationToken);
+                var outcome = await ExecuteSingleActionAsync(action, desired, confirmedMotwRemoval, cancellationToken);
                 if (outcome.Succeeded)
                 {
                     sw.Stop();
@@ -182,9 +194,14 @@ public sealed class RehydrationEngine(
 
                 lastMessage = outcome.Message ?? "Operation returned failure.";
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (OperationCanceledException ex)
+            {
+                // Not requested by the caller: typically an HttpClient timeout, so it fails this item only.
+                lastMessage = $"Operation timed out or was aborted: {ex.Message}";
             }
             catch (Exception ex)
             {
@@ -203,10 +220,11 @@ public sealed class RehydrationEngine(
 
     private async Task<PackageOperationResult> ExecuteSingleActionAsync(
         RehydrationAction action,
-        HangarManifestSettings settings,
+        HangarManifest desired,
         bool confirmedMotwRemoval,
         CancellationToken cancellationToken)
     {
+        var settings = desired.Settings;
         switch (action.Kind)
         {
             case RehydrationActionKind.Install:
@@ -245,7 +263,7 @@ public sealed class RehydrationEngine(
                     cancellationToken: cancellationToken);
 
             case RehydrationActionKind.ApplyDsc:
-                return await ExecuteWinGetConfigureAsync(action.DscSpec!, cancellationToken);
+                return await ExecuteWinGetConfigureAsync(action.DscSpec!, desired.BaseDirectory, cancellationToken);
 
             default:
                 return new PackageOperationResult(false, action.PackageId, action.Provider, Message: $"Unsupported action kind '{action.Kind}'.");
@@ -356,11 +374,18 @@ public sealed class RehydrationEngine(
         return new PackageOperationResult(true, spec.Id, PackageProviderKind.Portable, pkg.CurrentVersion, "Synchronized shims, shortcuts, and match rules.");
     }
 
-    private static async Task<PackageOperationResult> ExecuteWinGetConfigureAsync(
+    private async Task<PackageOperationResult> ExecuteWinGetConfigureAsync(
         DscConfigurationEntry dsc,
+        string? manifestDirectory,
         CancellationToken cancellationToken)
     {
-        if (!File.Exists(dsc.ConfigurationFile))
+        string configurationFile = Path.GetFullPath(dsc.ConfigurationFile, manifestDirectory ?? Environment.CurrentDirectory);
+        if (!File.Exists(configurationFile))
+        {
+            configurationFile = Path.GetFullPath(dsc.ConfigurationFile);
+        }
+
+        if (!File.Exists(configurationFile))
         {
             return new PackageOperationResult(false, dsc.Name, PackageProviderKind.WinGet, Message: $"DSC configuration file not found: '{dsc.ConfigurationFile}'.");
         }
@@ -369,9 +394,11 @@ public sealed class RehydrationEngine(
         {
             StartInfo = new ProcessStartInfo
             {
-                FileName = "winget.exe",
+                FileName = wingetExecutable,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
                 UseShellExecute = false,
                 CreateNoWindow = true
             }
@@ -379,7 +406,7 @@ public sealed class RehydrationEngine(
 
         proc.StartInfo.ArgumentList.Add("configure");
         proc.StartInfo.ArgumentList.Add("--file");
-        proc.StartInfo.ArgumentList.Add(Path.GetFullPath(dsc.ConfigurationFile));
+        proc.StartInfo.ArgumentList.Add(configurationFile);
         proc.StartInfo.ArgumentList.Add("--disable-interactivity");
         if (dsc.AcceptAgreements)
         {
@@ -387,11 +414,34 @@ public sealed class RehydrationEngine(
         }
 
         proc.Start();
-        string stderr = await proc.StandardError.ReadToEndAsync(cancellationToken);
-        await proc.WaitForExitAsync(cancellationToken);
+        string stdout;
+        string stderr;
+        try
+        {
+            Task<string> stdoutTask = proc.StandardOutput.ReadToEndAsync(cancellationToken);
+            Task<string> stderrTask = proc.StandardError.ReadToEndAsync(cancellationToken);
+            await proc.WaitForExitAsync(cancellationToken);
+            stdout = (await stdoutTask).Trim();
+            stderr = (await stderrTask).Trim();
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                proc.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is Win32Exception or AggregateException or InvalidOperationException)
+            {
+                // Already exiting, or an elevated child this process may not stop.
+            }
 
+            throw;
+        }
+
+        // Diagnostics can be on either stream; keep only the end of a long stdout for the message and audit log.
+        string detail = stderr.Length > 0 ? stderr : stdout[Math.Max(0, stdout.Length - 2000)..];
         return proc.ExitCode == 0
             ? new PackageOperationResult(true, dsc.Name, PackageProviderKind.WinGet, Message: $"Applied DSC configuration '{dsc.Name}'.")
-            : new PackageOperationResult(false, dsc.Name, PackageProviderKind.WinGet, Message: $"winget configure failed (exit {proc.ExitCode}): {stderr.Trim()}");
+            : new PackageOperationResult(false, dsc.Name, PackageProviderKind.WinGet, Message: $"winget configure failed (exit {proc.ExitCode}): {detail}");
     }
 }
