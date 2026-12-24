@@ -77,6 +77,18 @@ public sealed class StateTomlValidationTests
             manifest.UnknownKeys.Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData("someone/gitlab-tools", "github")]
+    [InlineData("https://github.com/someone/gitlab-tools", "github")]
+    [InlineData("https://example.com/gitlab/app.zip", "direct")]
+    [InlineData("https://gitlab.example.com/team/tool", "gitlab")]
+    [InlineData("gitlab-org/cli", "gitlab")]
+    public void MissingPortableSourceIsDerivedFromTheHost(string repo, string expected)
+    {
+        var manifest = HangarTomlSerializer.Parse($"[[portable]]\nid = \"tool\"\nrepo = \"{repo}\"");
+        Assert.Equal(expected, Assert.Single(manifest.Portable).Source);
+    }
+
     [Fact]
     public void SerializedManifestHasNoUnknownKeys()
     {
