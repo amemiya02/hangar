@@ -18,6 +18,7 @@ public sealed class ShimManager(
     private const string GuiTemplateName = "hangar-shim-gui.exe";
     private const string CliResourceName = "Hangar.Core.Shims.hangar-shim-cli.exe";
     private const string GuiResourceName = "Hangar.Core.Shims.hangar-shim-gui.exe";
+    private const string SupersededSuffix = ".old-";
 
     public Task<ShimRegistrationRecord> CreateOrUpdateShimAsync(
         string installedPackageId,
@@ -94,6 +95,7 @@ public sealed class ShimManager(
         foreach (var shim in shims)
         {
             TryDeleteFile(shim.ShimExePath);
+            DeleteSupersededBinaries(paths.GetShimExePath(shim.ShimName));
             TryDeleteFile(shim.ShimManifestPath);
             await repository.DeleteShimAsync(shim.ShimName, cancellationToken);
         }
@@ -156,9 +158,59 @@ public sealed class ShimManager(
 
     private static async Task AtomicWriteBinaryAsync(string path, byte[] bytes, CancellationToken cancellationToken)
     {
+        DeleteSupersededBinaries(path);
+
+        // A shim stays mapped for as long as the app it launched runs, so an identical launcher must not be rewritten.
+        if (File.Exists(path))
+        {
+            byte[] existing = await File.ReadAllBytesAsync(path, cancellationToken);
+            if (existing.AsSpan().SequenceEqual(bytes))
+            {
+                return;
+            }
+        }
+
         string temp = path + ".tmp";
-        await File.WriteAllBytesAsync(temp, bytes, cancellationToken);
-        File.Move(temp, path, overwrite: true);
+        try
+        {
+            await File.WriteAllBytesAsync(temp, bytes, cancellationToken);
+            try
+            {
+                File.Move(temp, path, overwrite: true);
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && File.Exists(path))
+            {
+                // Windows refuses to overwrite a running image but allows renaming it.
+                string superseded = $"{path}{SupersededSuffix}{Guid.NewGuid():N}";
+                File.Move(path, superseded);
+                try
+                {
+                    File.Move(temp, path);
+                }
+                catch
+                {
+                    File.Move(superseded, path);
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            TryDeleteFile(temp);
+        }
+    }
+
+    private static void DeleteSupersededBinaries(string path)
+    {
+        if (!Directory.Exists(Path.GetDirectoryName(path)))
+        {
+            return;
+        }
+
+        foreach (string superseded in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + SupersededSuffix + "*"))
+        {
+            TryDeleteFile(superseded);
+        }
     }
 
     private static void TryDeleteFile(string path)
