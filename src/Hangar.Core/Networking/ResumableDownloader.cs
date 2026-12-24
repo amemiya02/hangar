@@ -106,7 +106,7 @@ public sealed class ResumableDownloader(HttpClient httpClient, NetworkOptions? o
         if (existingOffset > 0)
         {
             request.Headers.Range = new RangeHeaderValue(existingOffset, null);
-            if ((saved?.StrongETag ?? saved?.LastModified) is { } validator)
+            if (saved?.IfRangeValidator is { } validator)
             {
                 request.Headers.TryAddWithoutValidation("If-Range", validator);
             }
@@ -156,7 +156,7 @@ public sealed class ResumableDownloader(HttpClient httpClient, NetworkOptions? o
                     new PartialMetadata(
                         effectiveUrl,
                         totalBytes,
-                        response.Headers.ETag is { IsWeak: false } ? responseETag : null,
+                        responseETag,
                         response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture)),
                     cancellationToken);
             }
@@ -261,8 +261,13 @@ public sealed class ResumableDownloader(HttpClient httpClient, NetworkOptions? o
     {
         var range = response.Content.Headers.ContentRange;
         return range?.From == offset &&
-               (saved?.TotalBytes is null || range.Length is null || range.Length == saved.TotalBytes);
+               (saved?.TotalBytes is null || range.Length is null || range.Length == saved.TotalBytes) &&
+               (saved?.ETag is null || response.Headers.ETag is not { } etag || etag.Tag == WithoutWeakPrefix(saved.ETag));
     }
+
+    private static bool IsWeakETag(string etag) => etag.StartsWith("W/", StringComparison.Ordinal);
+
+    private static string WithoutWeakPrefix(string etag) => IsWeakETag(etag) ? etag[2..] : etag;
 
     private static bool IsDownloadFailure(Exception ex) =>
         ex is HttpRequestException or IOException or TimeoutException or OperationCanceledException;
@@ -276,7 +281,14 @@ public sealed class ResumableDownloader(HttpClient httpClient, NetworkOptions? o
     };
 
     /// <summary>What the server said about the file a .part belongs to; used to avoid resuming a different file.</summary>
-    private sealed record PartialMetadata(string? Url, long? TotalBytes, string? StrongETag, string? LastModified);
+    private sealed record PartialMetadata(string? Url, long? TotalBytes, string? ETag, string? LastModified)
+    {
+        /// <summary>
+        /// A weak ETag is the last resort, but never dropped: servers answer it with the whole file, whereas a
+        /// range request without any validator would append the tail of a replaced file to the old bytes.
+        /// </summary>
+        public string? IfRangeValidator => ETag is not null && !IsWeakETag(ETag) ? ETag : LastModified ?? ETag;
+    }
 
     private static async Task<PartialMetadata?> ReadMetaAsync(string metaPath, CancellationToken cancellationToken)
     {
@@ -311,7 +323,7 @@ public sealed class ResumableDownloader(HttpClient httpClient, NetworkOptions? o
             var map = new Dictionary<string, string>();
             AddIfPresent(map, "url", metadata.Url);
             AddIfPresent(map, "total", metadata.TotalBytes?.ToString(CultureInfo.InvariantCulture));
-            AddIfPresent(map, "etag", metadata.StrongETag);
+            AddIfPresent(map, "etag", metadata.ETag);
             AddIfPresent(map, "last_modified", metadata.LastModified);
             string json = JsonSerializer.Serialize(map, HangarJsonContext.Default.DictionaryStringString);
             await File.WriteAllTextAsync(metaPath, json, cancellationToken);

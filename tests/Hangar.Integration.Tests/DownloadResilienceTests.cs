@@ -167,6 +167,74 @@ public sealed class DownloadResilienceTests : IDisposable
     }
 
     [Fact]
+    public async Task WeakETagAloneStillGuardsTheResumeAgainstASameSizeReplacement()
+    {
+        byte[] original = RandomBytes(300_000);
+        byte[] replacement = RandomBytes(300_000);
+        await InterruptFirstDownloadAsync(original, r => r.Headers.ETag = new EntityTagHeaderValue("\"a\"", isWeak: true));
+
+        string? ifRange = null;
+        var handler = new ScriptedHandler((request, _) =>
+        {
+            // RFC 9110: a weak ETag never satisfies If-Range, so the server sends the whole file.
+            ifRange = request.Headers.TryGetValues("If-Range", out var values) ? values.Single() : null;
+            var response = ifRange is null ? Range(request, replacement) : Full(replacement);
+            response.Headers.ETag = new EntityTagHeaderValue("\"b\"", isWeak: true);
+            return response;
+        });
+        var result = await DownloadAsync(handler);
+
+        Assert.Equal(replacement, await File.ReadAllBytesAsync(Destination));
+        Assert.False(result.ResumedFromPartial);
+        Assert.Equal("W/\"a\"", ifRange);
+    }
+
+    [Fact]
+    public async Task ResumeRestartsWhenThePartialReplyCarriesAnotherETag()
+    {
+        byte[] original = RandomBytes(300_000);
+        byte[] replacement = RandomBytes(300_000);
+        var sameDate = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        await InterruptFirstDownloadAsync(original, r =>
+        {
+            r.Headers.ETag = new EntityTagHeaderValue("\"a\"", isWeak: true);
+            r.Content.Headers.LastModified = sameDate;
+        });
+
+        // The date still matches, so the server continues the range; only its ETag shows the file changed.
+        var handler = new ScriptedHandler((request, _) =>
+        {
+            var response = Range(request, replacement);
+            response.Headers.ETag = new EntityTagHeaderValue("\"b\"", isWeak: true);
+            response.Content.Headers.LastModified = sameDate;
+            return response;
+        });
+        var result = await DownloadAsync(handler);
+
+        Assert.Equal(replacement, await File.ReadAllBytesAsync(Destination));
+        Assert.False(result.ResumedFromPartial);
+    }
+
+    [Fact]
+    public async Task ResumeContinuesWhenThePartialReplyCarriesTheSameWeakETag()
+    {
+        byte[] payload = RandomBytes(300_000);
+        await InterruptFirstDownloadAsync(payload, r => r.Headers.ETag = new EntityTagHeaderValue("\"a\"", isWeak: true));
+
+        var handler = new ScriptedHandler((request, _) =>
+        {
+            var response = Range(request, payload);
+            response.Headers.ETag = new EntityTagHeaderValue("\"a\"", isWeak: true);
+            return response;
+        });
+        var result = await DownloadAsync(handler);
+
+        Assert.True(result.ResumedFromPartial);
+        Assert.Equal(1, handler.RequestCount);
+        Assert.Equal(payload, await File.ReadAllBytesAsync(Destination));
+    }
+
+    [Fact]
     public async Task RestartWithoutValidatorDropsTheStaleETag()
     {
         byte[] first = RandomBytes(300_000);
