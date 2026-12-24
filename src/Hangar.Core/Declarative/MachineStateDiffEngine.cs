@@ -33,7 +33,14 @@ public sealed record MachineStateSnapshot(
     IReadOnlyList<InstalledPackageRecord> InstalledPackages,
     IReadOnlyDictionary<string, IReadOnlyList<ShimRegistrationRecord>> ShimsByPackageId,
     IReadOnlyDictionary<string, IReadOnlyList<PersistMappingRecord>> PersistByPackageId,
-    IReadOnlyDictionary<string, IReadOnlyList<ShortcutRegistrationRecord>> ShortcutsByPackageId);
+    IReadOnlyDictionary<string, IReadOnlyList<ShortcutRegistrationRecord>> ShortcutsByPackageId)
+{
+    /// <summary>Providers whose installed packages could not be read and may therefore be missing here.</summary>
+    public IReadOnlyList<ProviderFailure> Failures { get; init; } = [];
+
+    /// <summary>The providers among <see cref="Failures"/> that could not be reached at all.</summary>
+    public IReadOnlyList<PackageProviderKind> UnavailableProviders { get; init; } = [];
+}
 
 public sealed record RehydrationPlan(
     IReadOnlyList<RehydrationAction> Actions,

@@ -5,6 +5,20 @@ using Hangar.Core.Persistence;
 
 namespace Hangar.Core.Orchestration;
 
+/// <param name="Failures">Providers or packages that could not be read; <paramref name="Items"/> is incomplete when there are any.</param>
+public sealed record ProviderResults<T>(IReadOnlyList<T> Items, IReadOnlyList<ProviderFailure> Failures)
+{
+    /// <summary>The failed providers that could not be reached at all, for example WinGet on a machine without it.</summary>
+    public IReadOnlyList<PackageProviderKind> UnavailableProviders { get; init; } = [];
+}
+
+/// <param name="Failures">Providers that were not read although the export did not depend on them.</param>
+/// <param name="LocalOnlyPackages">Portable apps left out because no repository or URL is known for them.</param>
+public sealed record ManifestExport(
+    HangarManifest Manifest,
+    IReadOnlyList<ProviderFailure> Failures,
+    IReadOnlyList<InstalledPackageRecord> LocalOnlyPackages);
+
 /// <summary>
 /// Unified package orchestration façade spanning WinGet (COM), Scoop (Native JSON/Git),
 /// and Portable (GitHub/GitLab/Direct Archives) providers plus SQLite state snapshots.
@@ -37,32 +51,20 @@ public sealed class PackageOrchestrator
         string query,
         PackageProviderKind? providerFilter = null,
         int limitPerProvider = 15,
-        CancellationToken cancellationToken = default)
-    {
-        var targets = providerFilter is { } filter
-            ? (_providers.TryGetValue(filter, out var p) ? new[] { p } : [])
-            : _providers.Values.ToArray();
+        CancellationToken cancellationToken = default) =>
+        (await SearchAllDetailedAsync(query, providerFilter, limitPerProvider, cancellationToken)).Items;
 
-        var tasks = targets.Select(async provider =>
-        {
-            try
-            {
-                if (!await provider.IsAvailableAsync(cancellationToken))
-                {
-                    return (IReadOnlyList<PackageSearchResult>)[];
-                }
-
-                return await provider.SearchAsync(query, limitPerProvider, cancellationToken);
-            }
-            catch
-            {
-                return (IReadOnlyList<PackageSearchResult>)[];
-            }
-        });
-
-        var batches = await Task.WhenAll(tasks);
-        return batches.SelectMany(b => b).ToList();
-    }
+    public Task<ProviderResults<PackageSearchResult>> SearchAllDetailedAsync(
+        string query,
+        PackageProviderKind? providerFilter = null,
+        int limitPerProvider = 15,
+        CancellationToken cancellationToken = default) =>
+        QueryProvidersAsync(
+            providerFilter,
+            async provider => new ProviderResults<PackageSearchResult>(
+                await provider.SearchAsync(query, limitPerProvider, cancellationToken),
+                []),
+            cancellationToken);
 
     /// <summary>
     /// Enriches search results with installed/update badges by matching against tracked and live installed packages
@@ -160,68 +162,93 @@ public sealed class PackageOrchestrator
 
     public async Task<IReadOnlyList<InstalledPackageRecord>> GetAllInstalledAsync(
         PackageProviderKind? providerFilter = null,
+        CancellationToken cancellationToken = default) =>
+        (await GetAllInstalledDetailedAsync(providerFilter, cancellationToken)).Items;
+
+    public async Task<ProviderResults<InstalledPackageRecord>> GetAllInstalledDetailedAsync(
+        PackageProviderKind? providerFilter = null,
         CancellationToken cancellationToken = default)
     {
-        var targets = providerFilter is { } filter
-            ? (_providers.TryGetValue(filter, out var p) ? new[] { p } : [])
-            : _providers.Values.ToArray();
-
-        var tasks = targets.Select(async provider =>
+        var results = await QueryProvidersAsync(
+            providerFilter,
+            async provider => new ProviderResults<InstalledPackageRecord>(await provider.GetInstalledAsync(cancellationToken), []),
+            cancellationToken);
+        return results with
         {
-            try
-            {
-                if (!await provider.IsAvailableAsync(cancellationToken))
-                {
-                    return (IReadOnlyList<InstalledPackageRecord>)[];
-                }
-
-                return await provider.GetInstalledAsync(cancellationToken);
-            }
-            catch
-            {
-                return (IReadOnlyList<InstalledPackageRecord>)[];
-            }
-        });
-
-        var batches = await Task.WhenAll(tasks);
-        return batches
-            .SelectMany(b => b)
-            .OrderBy(p => p.Provider)
-            .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+            Items = results.Items
+                .OrderBy(p => p.Provider)
+                .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+        };
     }
 
     public async Task<IReadOnlyList<PackageUpdateInfo>> CheckAllUpdatesAsync(
         PackageProviderKind? providerFilter = null,
+        CancellationToken cancellationToken = default) =>
+        (await CheckAllUpdatesDetailedAsync(providerFilter, cancellationToken)).Items;
+
+    /// <summary>An empty list means "up to date" only when there are no failures.</summary>
+    public async Task<ProviderResults<PackageUpdateInfo>> CheckAllUpdatesDetailedAsync(
+        PackageProviderKind? providerFilter = null,
         CancellationToken cancellationToken = default)
+    {
+        var results = await QueryProvidersAsync(
+            providerFilter,
+            async provider =>
+            {
+                var check = await provider.CheckUpdatesDetailedAsync(cancellationToken);
+                return new ProviderResults<PackageUpdateInfo>(check.Updates, check.Failures);
+            },
+            cancellationToken);
+        return results with
+        {
+            Items = results.Items
+                .OrderBy(u => u.Provider)
+                .ThenBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+        };
+    }
+
+    /// <summary>A failing provider is reported and does not hide the results of the others.</summary>
+    private async Task<ProviderResults<T>> QueryProvidersAsync<T>(
+        PackageProviderKind? providerFilter,
+        Func<IPackageProvider, Task<ProviderResults<T>>> query,
+        CancellationToken cancellationToken)
     {
         var targets = providerFilter is { } filter
             ? (_providers.TryGetValue(filter, out var p) ? new[] { p } : [])
             : _providers.Values.ToArray();
 
-        var tasks = targets.Select(async provider =>
+        var batches = await Task.WhenAll(targets.Select(async provider =>
         {
             try
             {
-                if (!await provider.IsAvailableAsync(cancellationToken))
+                if (await provider.IsAvailableAsync(cancellationToken))
                 {
-                    return (IReadOnlyList<PackageUpdateInfo>)[];
+                    return await query(provider);
                 }
 
-                return await provider.CheckUpdatesAsync(cancellationToken);
+                return provider.UnavailableIsFailure
+                    ? new ProviderResults<T>([], [new ProviderFailure(provider.Kind, $"{provider.Name} is not available.")])
+                    {
+                        UnavailableProviders = [provider.Kind]
+                    }
+                    : new ProviderResults<T>([], []);
             }
-            catch
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                return (IReadOnlyList<PackageUpdateInfo>)[];
+                throw;
             }
-        });
+            catch (Exception ex)
+            {
+                return new ProviderResults<T>([], [new ProviderFailure(provider.Kind, ex.Message)]);
+            }
+        }));
 
-        var batches = await Task.WhenAll(tasks);
-        return batches
-            .SelectMany(b => b)
-            .OrderBy(u => u.Provider)
-            .ThenBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        return new ProviderResults<T>(batches.SelectMany(b => b.Items).ToList(), batches.SelectMany(b => b.Failures).ToList())
+        {
+            UnavailableProviders = batches.SelectMany(b => b.UnavailableProviders).ToList()
+        };
     }
 
     public async Task<MachineStateSnapshot> CaptureMachineStateSnapshotAsync(
@@ -237,13 +264,12 @@ public sealed class PackageOrchestrator
             merged[pkg.Id] = pkg;
         }
 
-        if (includeLiveExternalProviders)
+        var live = includeLiveExternalProviders
+            ? await GetAllInstalledDetailedAsync(cancellationToken: cancellationToken)
+            : new ProviderResults<InstalledPackageRecord>([], []);
+        foreach (var pkg in live.Items)
         {
-            var live = await GetAllInstalledAsync(cancellationToken: cancellationToken);
-            foreach (var pkg in live)
-            {
-                merged[pkg.Id] = pkg;
-            }
+            merged[pkg.Id] = pkg;
         }
 
         var shimsByPkg = new Dictionary<string, IReadOnlyList<ShimRegistrationRecord>>(StringComparer.OrdinalIgnoreCase);
@@ -261,16 +287,54 @@ public sealed class PackageOrchestrator
             merged.Values.ToList(),
             shimsByPkg,
             persistByPkg,
-            shortcutsByPkg);
+            shortcutsByPkg)
+        {
+            Failures = live.Failures,
+            UnavailableProviders = live.UnavailableProviders
+        };
     }
 
+    /// <inheritdoc cref="ExportManifestDetailedAsync"/>
     public async Task<HangarManifest> ExportManifestAsync(
         bool includeLiveExternalProviders = true,
         HangarManifestSettings? settings = null,
+        CancellationToken cancellationToken = default) =>
+        (await ExportManifestDetailedAsync(includeLiveExternalProviders, settings, replacedManifest: null, cancellationToken)).Manifest;
+
+    /// <summary>
+    /// Exports the machine state. Refuses when a provider could not be read whose packages would then silently be missing.
+    /// </summary>
+    /// <param name="replacedManifest">The manifest this export overwrites, if any.</param>
+    /// <exception cref="InvalidOperationException">A provider that this machine uses could not be read.</exception>
+    public async Task<ManifestExport> ExportManifestDetailedAsync(
+        bool includeLiveExternalProviders = true,
+        HangarManifestSettings? settings = null,
+        HangarManifest? replacedManifest = null,
         CancellationToken cancellationToken = default)
     {
         var snapshot = await CaptureMachineStateSnapshotAsync(includeLiveExternalProviders, cancellationToken);
-        return MachineStateDiffEngine.ExportFromSnapshot(snapshot, settings);
+
+        // A provider that is not available at all matters only where its packages are known to be in use.
+        ThrowIfIncomplete(snapshot.Failures.Where(f =>
+            !snapshot.UnavailableProviders.Contains(f.Provider) ||
+            snapshot.InstalledPackages.Any(p => p.Provider == f.Provider) ||
+            replacedManifest?.Declares(f.Provider) == true));
+
+        return new ManifestExport(
+            MachineStateDiffEngine.ExportFromSnapshot(snapshot, settings),
+            snapshot.Failures,
+            MachineStateDiffEngine.GetLocalOnlyPackages(snapshot));
+    }
+
+    internal static void ThrowIfIncomplete(IEnumerable<ProviderFailure> failures)
+    {
+        string details = string.Join("; ", failures.Select(f => $"{f.Provider}: {f.Message}"));
+        if (details.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"The installed packages could not be read completely, so nothing was changed. {details} " +
+                "Use --db-only to work from Hangar's own records only.");
+        }
     }
 
     public Task<PackageOperationResult> InstallAsync(

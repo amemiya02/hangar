@@ -55,7 +55,13 @@ public sealed class RehydrationEngine(
         CancellationToken cancellationToken = default)
     {
         var snapshot = await orchestrator.CaptureMachineStateSnapshotAsync(includeLiveExternalProviders, cancellationToken);
-        return diffEngine.ComputeDiff(desired, snapshot);
+        PackageOrchestrator.ThrowIfIncomplete(snapshot.Failures.Where(f => desired.Declares(f.Provider)));
+
+        var plan = diffEngine.ComputeDiff(desired, snapshot);
+        return plan with
+        {
+            Warnings = [.. snapshot.Failures.Select(f => $"{f.Provider} packages were not compared: {f.Message}"), .. plan.Warnings]
+        };
     }
 
     public async Task<RehydrationSummary> ApplyAsync(
