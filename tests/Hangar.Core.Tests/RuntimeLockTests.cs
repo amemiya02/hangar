@@ -8,6 +8,61 @@ namespace Hangar.Core.Tests;
 public sealed class RuntimeLockTests : RuntimeTestBase
 {
     [Fact]
+    public async Task UninstallOfARunningAppChangesNothingUntilItIsClosed()
+    {
+        var shim = new ShimDefinition("sleeper", "sleeper.exe");
+        await Runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "1.0", CreateRunnableZip("1.0"), shim));
+        string current = Paths.GetAppCurrentJunction("lockapp");
+
+        using (var running = await RunningProcess.StartAsync(Path.Combine(current, "sleeper.exe")))
+        {
+            var result = await Runtime.UninstallAsync("lockapp");
+
+            Assert.False(result.Succeeded);
+            Assert.NotEmpty(result.LockingProcesses!);
+            Assert.False(running.Process.HasExited);
+            Assert.True(File.Exists(Paths.GetShimExePath("sleeper")));
+            Assert.True(File.Exists(Path.Combine(current, "sleeper.exe")));
+            Assert.True(File.Exists(Path.Combine(current, "ver.txt")));
+        }
+
+        Assert.True((await Runtime.UninstallAsync("lockapp")).Succeeded);
+        Assert.False(Directory.Exists(Paths.GetAppRoot("lockapp")));
+        Assert.False(File.Exists(Paths.GetShimExePath("sleeper")));
+    }
+
+    [Fact]
+    public async Task UntrackingARunningAdoptedAppIsNotBlocked()
+    {
+        string dir = Path.Combine(ToolsDir, "app");
+        Directory.CreateDirectory(dir);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), Path.Combine(dir, "app.exe"));
+        await Adoption.AdoptExistingDirectoryAsync(new PortableAdoptRequest { FolderPath = dir, Version = "1.0" });
+        using var running = await RunningProcess.StartAsync(Path.Combine(dir, "app.exe"));
+
+        Assert.True((await Runtime.UninstallAsync("app")).Succeeded);
+
+        Assert.True(File.Exists(Path.Combine(dir, "app.exe")));
+    }
+
+    [Fact]
+    public async Task AutoInferredShimLaunchesTheApp()
+    {
+        await Runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "1.0", CreateRunnableZip("1.0")));
+
+        using var process = Process.Start(new ProcessStartInfo
+        {
+            FileName = Paths.GetShimExePath("sleeper"),
+            Arguments = "/c exit 7",
+            UseShellExecute = false,
+            CreateNoWindow = true
+        })!;
+        await process.WaitForExitAsync();
+
+        Assert.Equal(7, process.ExitCode);
+    }
+
+    [Fact]
     public async Task UpgradeOfAnAppStartedThroughItsShimIsDeferred()
     {
         var shim = new ShimDefinition("sleeper", "sleeper.exe");
@@ -42,6 +97,52 @@ public sealed class RuntimeLockTests : RuntimeTestBase
 
         await runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "2.0", Path.Combine(TempRoot, "lockapp-2.0.zip"), shim));
         Assert.Equal(["sleeper.exe", "sleeper.shim"], Directory.EnumerateFiles(Paths.ShimsDirectory).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ForceCloseSwapsOnceTheAppIsClosed()
+    {
+        await Runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "1.0", CreateRunnableZip("1.0")));
+        using var running = await RunningProcess.StartAsync(Path.Combine(Paths.GetAppCurrentJunction("lockapp"), "sleeper.exe"));
+
+        var result = await Runtime.InstallOrUpgradeFromArchiveAsync(
+            Payload("lockapp", "2.0", CreateRunnableZip("2.0")) with { ForceCloseLockingProcesses = true });
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.DeferredSwap);
+        Assert.True(running.Process.HasExited);
+        Assert.Equal("2.0", File.ReadAllText(Path.Combine(Paths.GetAppCurrentJunction("lockapp"), "ver.txt")));
+    }
+
+    [Fact]
+    public async Task ForceCloseStillDefersWhenAnotherProcessOfTheAppRemains()
+    {
+        await Runtime.InstallOrUpgradeFromArchiveAsync(Payload("lockapp", "1.0", CreateRunnableZip("1.0")));
+        string exe = Path.Combine(Paths.GetAppCurrentJunction("lockapp"), "sleeper.exe");
+        using var first = await RunningProcess.StartAsync(exe);
+        RunningProcess? second = null;
+        try
+        {
+            // "locks" is reported after the locking processes were listed and before they are closed.
+            var progress = new SyncProgress(p =>
+            {
+                if (p.Stage == "locks")
+                {
+                    second ??= RunningProcess.StartAsync(exe).GetAwaiter().GetResult();
+                }
+            });
+
+            var result = await Runtime.InstallOrUpgradeFromArchiveAsync(
+                Payload("lockapp", "2.0", CreateRunnableZip("2.0")) with { ForceCloseLockingProcesses = true }, progress);
+
+            Assert.True(result.DeferredSwap);
+            Assert.False(second!.Process.HasExited);
+            Assert.Equal("1.0", File.ReadAllText(Path.Combine(Paths.GetAppCurrentJunction("lockapp"), "ver.txt")));
+        }
+        finally
+        {
+            second?.Dispose();
+        }
     }
 
     [Theory]

@@ -201,6 +201,7 @@ public sealed class PortableAdoptionService(
             : detectedVer ?? "0.0.0";
 
         string canonicalId = PackageKey.Create(PackageProviderKind.Portable, appId, source);
+        var persistMappings = PortableRuntimeService.CreateInPlacePersistMappings(canonicalId, fullDir, request.PersistPaths);
         var existing = await repository.GetInstalledPackageAsync(canonicalId, cancellationToken);
         var now = DateTimeOffset.UtcNow;
 
@@ -239,6 +240,11 @@ public sealed class PortableAdoptionService(
             },
             markAsActive: true,
             cancellationToken: cancellationToken);
+
+        if (persistMappings.Count > 0)
+        {
+            await repository.ReplacePersistMappingsAsync(canonicalId, persistMappings, cancellationToken);
+        }
 
         foreach (var shim in request.Shims)
         {
