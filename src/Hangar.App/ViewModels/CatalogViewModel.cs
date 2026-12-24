@@ -8,7 +8,7 @@ using Hangar.Core.Persistence;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class CatalogViewModel : PageViewModel
+public sealed partial class CatalogViewModel : InstalledStateViewModel
 {
     private readonly PackageOrchestrator _orchestrator;
     private readonly IDialogService _dialogService;
@@ -67,6 +67,7 @@ public sealed partial class CatalogViewModel : PageViewModel
             _ => null
         };
 
+        IsStale = false;
         var searchTask = _orchestrator.SearchAllDetailedAsync(SearchQuery, filter, 20);
         var installedTask = _orchestrator.GetAllInstalledDetailedAsync(filter);
         await Task.WhenAll(searchTask, installedTask);
@@ -85,6 +86,32 @@ public sealed partial class CatalogViewModel : PageViewModel
         StatusText = HangarLocalizer.Format(
             searchTask.Result.Failures.Count > 0 ? "Catalog.StatusFoundIncomplete" : "Catalog.StatusFound",
             Results.Count);
+    });
+
+    /// <summary>Brings the badges up to date. Packages of a provider that cannot be read keep theirs.</summary>
+    protected override Task CatchUpAsync() => RunAsync("Installed.StatusLoadFailed", async () =>
+    {
+        IsStale = false;
+        if (Results.Count == 0)
+        {
+            return;
+        }
+
+        var installed = await _orchestrator.GetAllInstalledDetailedAsync();
+        var unread = installed.Failures.Select(f => f.Provider).ToHashSet();
+        var cleared = Results
+            .Select(r => unread.Contains(r.Provider)
+                ? r
+                : r with { IsInstalled = false, InstalledVersion = null, HasUpdateAvailable = false })
+            .ToList();
+        var enriched = PackageOrchestrator.EnrichSearchResultsWithInstalledState(cleared, installed.Items);
+        for (int i = 0; i < enriched.Count; i++)
+        {
+            if (enriched[i] != Results[i])
+            {
+                Results[i] = enriched[i];
+            }
+        }
     });
 
     [RelayCommand]
@@ -106,7 +133,8 @@ public sealed partial class CatalogViewModel : PageViewModel
         }, progress);
 
         StatusText = result.Message ?? HangarLocalizer.Get(result.Succeeded ? "Catalog.StatusInstalled" : "Catalog.StatusInstallFailed");
-        if (result.Succeeded)
+        ReportInstalled(result, item.LatestVersion);
+        if (result.Succeeded && !result.DeferredSwap)
         {
             int idx = Results.IndexOf(item);
             if (idx >= 0)

@@ -18,6 +18,8 @@ public sealed partial class CatalogPage : Page
     {
         ViewModel = App.Services.GetRequiredService<CatalogViewModel>();
         InitializeComponent();
+        Loaded += (_, _) => ViewModel.OnShown();
+        Unloaded += (_, _) => ViewModel.OnHidden();
     }
 
     private void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)

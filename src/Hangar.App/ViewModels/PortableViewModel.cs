@@ -176,6 +176,7 @@ public sealed partial class PortableViewModel : PageViewModel
                 Version = string.IsNullOrWhiteSpace(AdoptVersion) ? null : AdoptVersion.Trim()
             };
             var res = await Task.Run(() => _adoptionService.AdoptExistingDirectoryAsync(request));
+            ReportInstalled(res);
 
             if (res.Succeeded && !string.IsNullOrWhiteSpace(ScanDirectoryPath) && Directory.Exists(ScanDirectoryPath.Trim()))
             {
@@ -324,6 +325,7 @@ public sealed partial class PortableViewModel : PageViewModel
             var res = await Task.Run(() => _portableProvider.InstallAsync(request, progress));
 
             StatusText = res.Message ?? HangarLocalizer.Get("Portable.StatusInstalled");
+            ReportInstalled(res);
         });
     }
 

@@ -16,13 +16,8 @@ public sealed partial class InstalledPage : Page
     {
         ViewModel = App.Services.GetRequiredService<InstalledViewModel>();
         InitializeComponent();
-        Loaded += (_, _) =>
-        {
-            if (ViewModel.FilteredPackages.Count == 0)
-            {
-                ViewModel.RefreshCommand.Execute(null);
-            }
-        };
+        Loaded += (_, _) => ViewModel.OnShown();
+        Unloaded += (_, _) => ViewModel.OnHidden();
     }
 
     private void UninstallButton_Click(object sender, RoutedEventArgs e)

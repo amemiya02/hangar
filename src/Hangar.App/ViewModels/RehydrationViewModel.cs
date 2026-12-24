@@ -168,6 +168,13 @@ public sealed partial class RehydrationViewModel : PageViewModel
             confirmedMotwRemoval: true,
             progress: progress));
 
+        foreach (var action in summary.Results.Where(r => r.Succeeded).Select(r => r.Action))
+        {
+            Operations.ReportChange(action.Kind == RehydrationActionKind.Remove || action.TargetVersion is not null
+                ? new PackageChange(action.Provider, action.PackageId, action.Kind == RehydrationActionKind.Remove ? null : action.TargetVersion)
+                : null);
+        }
+
         ProgressPercent = 100;
         StatusText = HangarLocalizer.Format(
             HasWarning ? "Rehydration.StatusCompleteWithWarning" : "Rehydration.StatusComplete",

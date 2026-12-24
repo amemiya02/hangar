@@ -9,7 +9,7 @@ using Hangar.Core.Runtime;
 
 namespace Hangar.App.ViewModels;
 
-public sealed partial class InstalledViewModel : PageViewModel
+public sealed partial class InstalledViewModel : InstalledStateViewModel
 {
     private readonly PackageOrchestrator _orchestrator;
     private readonly HangarRepository _repository;
@@ -36,6 +36,7 @@ public sealed partial class InstalledViewModel : PageViewModel
         _repository = repository;
         _portableRuntime = portableRuntime;
         _dialogService = dialogService;
+        IsStale = true;
         StatusText = HangarLocalizer.Get("Installed.StatusInitial");
         HangarLocalizer.LanguageChanged += () =>
         {
@@ -61,11 +62,14 @@ public sealed partial class InstalledViewModel : PageViewModel
         StatusText = DescribeList();
     });
 
+    protected override Task CatchUpAsync() => RefreshCommand.ExecuteAsync(null);
+
     private string DescribeList() =>
         HangarLocalizer.Format(HasWarning ? "Installed.StatusLoadedIncomplete" : "Installed.StatusLoaded", _allItems.Count);
 
     private async Task ReloadAsync()
     {
+        IsStale = false;
         var installed = await _orchestrator.GetAllInstalledDetailedAsync();
         _allItems = [.. installed.Items];
         WarningText = Describe(installed.Failures);
@@ -91,6 +95,7 @@ public sealed partial class InstalledViewModel : PageViewModel
         StatusText = res.Message ?? HangarLocalizer.Get("Installed.StatusUninstalled");
         if (res.Succeeded)
         {
+            Operations.ReportChange(new PackageChange(pkg.Provider, pkg.PackageId, InstalledVersion: null));
             await ReloadAsync();
         }
     });
@@ -125,6 +130,7 @@ public sealed partial class InstalledViewModel : PageViewModel
         {
             var res = await Task.Run(() => _portableRuntime.RollbackAsync(pkg.PackageId, version.Version, pkg.Source));
             StatusText = res.Message ?? HangarLocalizer.Get("Installed.StatusRollbackDone");
+            ReportInstalled(res, version.Version);
             await ReloadAsync();
         });
     }

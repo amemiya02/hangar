@@ -18,7 +18,6 @@ public abstract partial class PageViewModel(PackageOperations operations, AuditL
     [ObservableProperty] public partial bool IsBusy { get; private set; }
     [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
 
-
     /// <summary>What the page could not read, or did not do although it was asked to.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasWarning))]
@@ -64,6 +63,19 @@ public abstract partial class PageViewModel(PackageOperations operations, AuditL
         finally
         {
             Operations.End();
+        }
+    }
+
+    /// <param name="version">The version that is installed now, if the result does not say so.</param>
+    protected void ReportInstalled(PackageOperationResult result, string? version = null)
+    {
+        if (result.Succeeded && !result.DeferredSwap && (result.Version ?? version) is { } installed)
+        {
+            Operations.ReportChange(new PackageChange(result.Provider, result.PackageId, installed));
+        }
+        else if (result.Succeeded)
+        {
+            Operations.ReportChange(null);
         }
     }
 

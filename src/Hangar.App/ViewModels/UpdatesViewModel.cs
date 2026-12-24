@@ -13,6 +13,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     private readonly PackageOrchestrator _orchestrator;
     private readonly IDialogService _dialogService;
     private readonly IShellService _shell;
+    private readonly List<PackageChange> _changesSinceCheck = [];
 
     public bool IsElevated => _shell.IsElevated;
     public bool CanRestartAsAdmin => !IsElevated;
@@ -31,6 +32,14 @@ public sealed partial class UpdatesViewModel : PageViewModel
         _orchestrator = orchestrator;
         _dialogService = dialogService;
         _shell = shell;
+        operations.PackagesChanged += change =>
+        {
+            if (change is not null)
+            {
+                _changesSinceCheck.Add(change);
+                ApplyChange(change);
+            }
+        };
         Updates.CollectionChanged += (_, _) => UpdateCountChanged?.Invoke(Updates.Count);
         StatusText = HangarLocalizer.Get("Updates.StatusInitial");
         HangarLocalizer.LanguageChanged += () =>
@@ -59,8 +68,34 @@ public sealed partial class UpdatesViewModel : PageViewModel
             Updates.Add(u);
         }
 
+        foreach (var change in _changesSinceCheck)
+        {
+            ApplyChange(change);
+        }
+
         WarningText = Describe(found.Failures);
         StatusText = DescribeList();
+    }
+
+    private void ApplyChange(PackageChange change)
+    {
+        for (int i = Updates.Count - 1; i >= 0; i--)
+        {
+            var row = Updates[i];
+            if (row.Provider != change.Provider || !string.Equals(row.PackageId, change.PackageId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (change.InstalledVersion is null || change.InstalledVersion == row.AvailableVersion)
+            {
+                Updates.RemoveAt(i);
+            }
+            else if (change.InstalledVersion != row.InstalledVersion)
+            {
+                Updates[i] = row with { InstalledVersion = change.InstalledVersion };
+            }
+        }
     }
 
     private string DescribeList() => HasWarning
@@ -73,6 +108,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
     private Task CheckUpdatesAsync() => RunAsync("Updates.StatusCheckFailed", async () =>
     {
         StatusText = HangarLocalizer.Get("Updates.StatusChecking");
+        _changesSinceCheck.Clear();
         Show(await _orchestrator.CheckAllUpdatesDetailedAsync());
     });
 
@@ -106,6 +142,7 @@ public sealed partial class UpdatesViewModel : PageViewModel
         }
 
         StatusText = res.Message ?? HangarLocalizer.Get("Updates.StatusUpgradeDone");
+        ReportInstalled(res, item.AvailableVersion);
         if (res.Succeeded && !res.DeferredSwap)
         {
             Updates.Remove(item);
