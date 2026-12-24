@@ -1,4 +1,3 @@
-using Hangar.Core.Declarative;
 using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
 using Hangar.Core.Networking;
@@ -23,6 +22,11 @@ public sealed class PortableReleaseProvider(
     PortableRuntimeService portableRuntime,
     ISupplyChainVerifier? supplyChainVerifier = null) : IPortableReleaseProvider
 {
+    private const int MaxConcurrentUpdateChecks = 6;
+
+    /// <summary>How long one repository may take during an update check before it is skipped.</summary>
+    public TimeSpan UpdateCheckTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     public PackageProviderKind Kind => PackageProviderKind.Portable;
     public string Name => "Portable (GitHub / GitLab / Direct Archives)";
 
@@ -41,7 +45,7 @@ public sealed class PortableReleaseProvider(
 
         string trimmed = query.Trim();
 
-        if (IsGitLab(trimmed) &&
+        if (PortableSourceResolver.Resolve(trimmed) == PortableSourceResolver.GitLab &&
             (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
              trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
         {
@@ -60,7 +64,7 @@ public sealed class PortableReleaseProvider(
             ];
         }
 
-        if (IsDirectArchiveUrl(trimmed))
+        if (PortableSourceResolver.IsDirectArchiveUrl(trimmed))
         {
             string appId = DeriveAppId(trimmed, trimmed);
             return
@@ -83,12 +87,19 @@ public sealed class PortableReleaseProvider(
         CancellationToken cancellationToken = default) =>
         repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken);
 
+    public Task<ReleaseDescriptor> GetLatestReleaseAsync(
+        string repositoryOrUrl,
+        bool includePrerelease = false,
+        CancellationToken cancellationToken = default) =>
+        GetLatestReleaseAsync(repositoryOrUrl, source: null, includePrerelease, cancellationToken);
+
     public async Task<ReleaseDescriptor> GetLatestReleaseAsync(
         string repositoryOrUrl,
+        string? source,
         bool includePrerelease = false,
         CancellationToken cancellationToken = default)
     {
-        if (IsGitLab(repositoryOrUrl))
+        if (IsHostedOnGitLab(repositoryOrUrl, source))
         {
             return await gitLabClient.GetLatestReleaseAsync(repositoryOrUrl, cancellationToken);
         }
@@ -96,12 +107,19 @@ public sealed class PortableReleaseProvider(
         return await gitHubClient.GetLatestReleaseAsync(repositoryOrUrl, includePrerelease, cancellationToken);
     }
 
+    public Task<ReleaseDescriptor> GetReleaseByTagAsync(
+        string repositoryOrUrl,
+        string tag,
+        CancellationToken cancellationToken = default) =>
+        GetReleaseByTagAsync(repositoryOrUrl, tag, source: null, cancellationToken);
+
     public async Task<ReleaseDescriptor> GetReleaseByTagAsync(
         string repositoryOrUrl,
         string tag,
+        string? source,
         CancellationToken cancellationToken = default)
     {
-        if (IsGitLab(repositoryOrUrl))
+        if (IsHostedOnGitLab(repositoryOrUrl, source))
         {
             return await gitLabClient.GetReleaseByTagAsync(repositoryOrUrl, tag, cancellationToken);
         }
@@ -113,40 +131,46 @@ public sealed class PortableReleaseProvider(
         CancellationToken cancellationToken = default)
     {
         var installed = await repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken);
-        var updates = new List<PackageUpdateInfo>();
+        var tracked = installed
+            .Where(pkg => !string.IsNullOrWhiteSpace(pkg.RepoUrl) &&
+                          !string.Equals(pkg.Source, PortableSourceResolver.Direct, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var updates = new PackageUpdateInfo?[tracked.Count];
 
-        foreach (var pkg in installed)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(pkg.RepoUrl) ||
-                string.Equals(pkg.Source, "direct", StringComparison.OrdinalIgnoreCase))
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, tracked.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentUpdateChecks, CancellationToken = cancellationToken },
+            async (index, ct) =>
             {
-                continue;
-            }
-
-            try
-            {
-                var latest = await GetLatestReleaseAsync(pkg.RepoUrl, includePrerelease: false, cancellationToken);
-                if (!MachineStateDiffEngine.VersionsEqual(pkg.CurrentVersion, latest.Version))
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(UpdateCheckTimeout);
+                try
                 {
-                    updates.Add(new PackageUpdateInfo(
-                        Provider: PackageProviderKind.Portable,
-                        PackageId: pkg.PackageId,
-                        DisplayName: pkg.DisplayName,
-                        Source: pkg.Source,
-                        InstalledVersion: pkg.CurrentVersion,
-                        AvailableVersion: latest.Version,
-                        IsPinned: !string.IsNullOrWhiteSpace(pkg.PinnedVersion),
-                        ReleaseNotesUrl: latest.HtmlUrl));
+                    updates[index] = await FindUpdateAsync(tracked[index], timeout.Token);
                 }
-            }
-            catch
-            {
-                // Keep checking remaining repositories if one repo fails or is temporarily unreachable.
-            }
-        }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Keep checking remaining repositories if one repo fails, times out or is temporarily unreachable.
+                }
+            });
 
-        return updates.OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
+        return updates.OfType<PackageUpdateInfo>().OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private async Task<PackageUpdateInfo?> FindUpdateAsync(InstalledPackageRecord pkg, CancellationToken cancellationToken)
+    {
+        var latest = await GetLatestReleaseAsync(pkg.RepoUrl!, pkg.Source, includePrerelease: false, cancellationToken);
+        return ReleaseVersionComparer.IsUpdate(pkg.CurrentVersion, latest.Version)
+            ? new PackageUpdateInfo(
+                Provider: PackageProviderKind.Portable,
+                PackageId: pkg.PackageId,
+                DisplayName: pkg.DisplayName,
+                Source: pkg.Source,
+                InstalledVersion: pkg.CurrentVersion,
+                AvailableVersion: latest.Version,
+                IsPinned: !string.IsNullOrWhiteSpace(pkg.PinnedVersion),
+                ReleaseNotesUrl: latest.HtmlUrl)
+            : null;
     }
 
     public async Task<PackageOperationResult> InstallAsync(
@@ -158,18 +182,18 @@ public sealed class PortableReleaseProvider(
         paths.EnsureDirectoriesExist();
 
         string repoOrUrl = !string.IsNullOrWhiteSpace(request.RepoUrl) ? request.RepoUrl : request.PackageId;
-        string source = ResolveSource(request.Source, repoOrUrl);
+        string source = PortableSourceResolver.Resolve(repoOrUrl, request.Source);
         string appId = DeriveAppId(request.PackageId, repoOrUrl);
 
-        if (string.Equals(source, "direct", StringComparison.OrdinalIgnoreCase))
+        if (source == PortableSourceResolver.Direct)
         {
             return await InstallDirectUrlAsync(request, appId, repoOrUrl, progress, cancellationToken);
         }
 
         progress?.Report(new OperationProgress("resolve", $"Fetching release metadata for {repoOrUrl}..."));
         ReleaseDescriptor release = string.IsNullOrWhiteSpace(request.Version)
-            ? await GetLatestReleaseAsync(repoOrUrl, includePrerelease: false, cancellationToken)
-            : await TryGetReleaseByTagOrPrefixAsync(repoOrUrl, request.Version, cancellationToken);
+            ? await GetLatestReleaseAsync(repoOrUrl, source, includePrerelease: false, cancellationToken)
+            : await TryGetReleaseByTagOrPrefixAsync(repoOrUrl, request.Version, source, cancellationToken);
 
         var best = assetScorer.SelectBestAsset(
             release.Assets,
@@ -189,7 +213,13 @@ public sealed class PortableReleaseProvider(
 
         progress?.Report(new OperationProgress("select", $"Selected asset '{best.Asset.Name}' (score {best.Score})"));
 
-        string downloadPath = Path.Combine(paths.DownloadsDirectory, $"{appId}-{HangarPaths.SanitizeVersionSegment(release.Version)}-{best.Asset.Name}");
+        // A GitLab link title is free text; the URL then holds the real file name with its archive extension.
+        string? urlFileName = PortableSourceResolver.GetUrlFileName(best.Asset.DownloadUrl);
+        string fileName = !PortableSourceResolver.HasPortableExtension(best.Asset.Name) && PortableSourceResolver.HasPortableExtension(urlFileName)
+            ? urlFileName!
+            : best.Asset.Name;
+
+        string downloadPath = paths.GetDownloadPath($"{appId}-{HangarPaths.SanitizeVersionSegment(release.Version)}-{fileName}");
         var dl = await downloader.DownloadAsync(best.Asset.DownloadUrl, downloadPath, progress, cancellationToken);
 
         // Extract inline GitHub asset digest if present ("sha256:<hex>").
@@ -200,7 +230,7 @@ public sealed class PortableReleaseProvider(
         bool motwCleared = false;
         if (supplyChainVerifier is not null)
         {
-            var verify = await supplyChainVerifier.VerifyArchiveAsync(new SupplyChainVerificationRequest
+            var verification = new SupplyChainVerificationRequest
             {
                 DownloadedFilePath = dl.FilePath,
                 AssetName = best.Asset.Name,
@@ -210,7 +240,23 @@ public sealed class PortableReleaseProvider(
                 RequireChecksum = request.RequireChecksumVerification,
                 RunDefenderScan = request.RunDefenderScan,
                 ConfirmedMotwRemoval = request.ConfirmedMotwRemoval
-            }, progress, cancellationToken);
+            };
+
+            // Checksum files usually list the real file name, but may list the link title: find out which one applies.
+            if (inlineDigestSha256 is null && urlFileName is not null &&
+                !string.Equals(urlFileName, best.Asset.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                var byTitle = await supplyChainVerifier.VerifyArchiveAsync(
+                    verification with { RequireChecksum = false, RunDefenderScan = false, ConfirmedMotwRemoval = false },
+                    progress,
+                    cancellationToken);
+                if (byTitle.ExpectedSha256 is null)
+                {
+                    verification = verification with { AssetName = urlFileName };
+                }
+            }
+
+            var verify = await supplyChainVerifier.VerifyArchiveAsync(verification, progress, cancellationToken);
 
             if (!verify.Passed)
             {
@@ -359,7 +405,7 @@ public sealed class PortableReleaseProvider(
             fileName = $"{appId}.zip";
         }
 
-        string downloadPath = Path.Combine(paths.DownloadsDirectory, $"{appId}-{HangarPaths.SanitizeVersionSegment(version)}-{fileName}");
+        string downloadPath = paths.GetDownloadPath($"{appId}-{HangarPaths.SanitizeVersionSegment(version)}-{fileName}");
         var dl = await downloader.DownloadAsync(url, downloadPath, progress, cancellationToken);
 
         DefenderScanStatus defenderStatus = DefenderScanStatus.Skipped;
@@ -410,63 +456,29 @@ public sealed class PortableReleaseProvider(
     private async Task<ReleaseDescriptor> TryGetReleaseByTagOrPrefixAsync(
         string repoOrUrl,
         string version,
+        string source,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await GetReleaseByTagAsync(repoOrUrl, version, cancellationToken);
+            return await GetReleaseByTagAsync(repoOrUrl, version, source, cancellationToken);
         }
         catch (HttpRequestException) when (!version.StartsWith('v'))
         {
-            return await GetReleaseByTagAsync(repoOrUrl, "v" + version, cancellationToken);
+            return await GetReleaseByTagAsync(repoOrUrl, "v" + version, source, cancellationToken);
         }
     }
 
-    private static bool IsGitLab(string repoOrUrl) =>
-        repoOrUrl.Contains("gitlab", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsDirectArchiveUrl(string value)
+    /// <summary>Sources other than github and gitlab (older or hand-written records) are decided by the address.</summary>
+    private static bool IsHostedOnGitLab(string repoOrUrl, string? source)
     {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        string resolved = PortableSourceResolver.Resolve(repoOrUrl, source);
+        if (resolved is not (PortableSourceResolver.GitHub or PortableSourceResolver.GitLab))
         {
-            return false;
+            resolved = PortableSourceResolver.Resolve(repoOrUrl);
         }
 
-        string path = uri.AbsolutePath.TrimEnd('/').ToLowerInvariant();
-        return path.EndsWith(".zip", StringComparison.Ordinal) ||
-               path.EndsWith(".7z", StringComparison.Ordinal) ||
-               path.EndsWith(".tar.gz", StringComparison.Ordinal) ||
-               path.EndsWith(".tgz", StringComparison.Ordinal) ||
-               path.EndsWith(".tar.xz", StringComparison.Ordinal) ||
-               path.EndsWith(".exe", StringComparison.Ordinal);
-    }
-
-    private static string ResolveSource(string? explicitSource, string repoOrUrl)
-    {
-        if (!string.IsNullOrWhiteSpace(explicitSource))
-        {
-            return explicitSource.Trim().ToLowerInvariant();
-        }
-
-        if (IsGitLab(repoOrUrl))
-        {
-            return "gitlab";
-        }
-
-        if (repoOrUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            repoOrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            if (repoOrUrl.Contains("github.com/", StringComparison.OrdinalIgnoreCase) &&
-                !repoOrUrl.Contains("/releases/download/", StringComparison.OrdinalIgnoreCase))
-            {
-                return "github";
-            }
-
-            return "direct";
-        }
-
-        return "github";
+        return resolved == PortableSourceResolver.GitLab;
     }
 
     private static string DeriveAppId(string packageId, string repoOrUrl)
