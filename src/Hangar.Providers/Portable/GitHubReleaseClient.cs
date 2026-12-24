@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -92,7 +93,7 @@ public sealed class GitHubReleaseClient(
             return (owner, repo);
         }
 
-        throw new FormatException($"Expected GitHub repository as 'owner/repo' or GitHub URL, got '{repositoryOrUrl}'.");
+        throw new ReleaseSourceException($"Expected GitHub repository as 'owner/repo' or GitHub URL, got '{repositoryOrUrl}'.");
     }
 
     private static bool IsValidGitHubSegment(string segment)
@@ -125,7 +126,8 @@ public sealed class GitHubReleaseClient(
         {
             string url = $"https://api.github.com/repos/{owner}/{repo}/releases/latest";
             string cacheKey = $"github:{slug.ToLowerInvariant()}:latest";
-            var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, cancellationToken);
+            string notFound = $"No stable release found for '{slug}'. The repository may not exist, be private, or have only prereleases.";
+            var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, notFound, cancellationToken);
             var dto = JsonSerializer.Deserialize(json, ReleaseApiJsonContext.Default.GitHubReleaseDto)
                       ?? throw new InvalidDataException($"Empty GitHub release payload for '{slug}'.");
             return MapRelease(slug, dto, fromCache);
@@ -134,7 +136,8 @@ public sealed class GitHubReleaseClient(
         {
             string url = $"https://api.github.com/repos/{owner}/{repo}/releases?per_page=10";
             string cacheKey = $"github:{slug.ToLowerInvariant()}:releases";
-            var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, cancellationToken);
+            string notFound = $"Repository '{slug}' was not found on GitHub, or it is private.";
+            var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, notFound, cancellationToken);
             var list = JsonSerializer.Deserialize(json, ReleaseApiJsonContext.Default.ListGitHubReleaseDto)
                        ?? throw new InvalidDataException($"Empty GitHub releases list for '{slug}'.");
             var first = list.FirstOrDefault(r => !r.Draft)
@@ -154,7 +157,8 @@ public sealed class GitHubReleaseClient(
         string url = $"https://api.github.com/repos/{owner}/{repo}/releases/tags/{encodedTag}";
         string cacheKey = $"github:{slug.ToLowerInvariant()}:tag:{tag.Trim().ToLowerInvariant()}";
 
-        var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, cancellationToken);
+        string notFound = $"Release tag '{tag.Trim()}' was not found in '{slug}'. The repository may also not exist or be private.";
+        var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, notFound, cancellationToken);
         var dto = JsonSerializer.Deserialize(json, ReleaseApiJsonContext.Default.GitHubReleaseDto)
                   ?? throw new InvalidDataException($"Empty GitHub release payload for '{slug}' tag '{tag}'.");
         return MapRelease(slug, dto, fromCache);
@@ -190,7 +194,7 @@ public sealed class GitHubReleaseClient(
         string url = $"https://api.github.com/search/repositories?q={Uri.EscapeDataString(query.Trim())}&per_page={Math.Clamp(limit, 1, 30)}";
         using var req = CreateRequest(url);
         using var resp = await httpClient.SendAsync(req, cancellationToken);
-        resp.EnsureSuccessStatusCode();
+        EnsureSuccess(resp, "GitHub repository search is not available.");
 
         string json = await resp.Content.ReadAsStringAsync(cancellationToken);
         var searchDto = JsonSerializer.Deserialize(json, ReleaseApiJsonContext.Default.GitHubRepoSearchDto);
@@ -223,7 +227,7 @@ public sealed class GitHubReleaseClient(
             return null;
         }
 
-        resp.EnsureSuccessStatusCode();
+        EnsureSuccess(resp, $"Repository '{owner}/{repoName}' was not found on GitHub.");
         string json = await resp.Content.ReadAsStringAsync(cancellationToken);
         var item = JsonSerializer.Deserialize(json, ReleaseApiJsonContext.Default.GitHubRepoItemDto);
         if (item is null)
@@ -265,6 +269,7 @@ public sealed class GitHubReleaseClient(
     private async Task<(string Json, bool FromNotModifiedCache)> FetchWithETagAsync(
         string url,
         string cacheKey,
+        string notFoundMessage,
         CancellationToken cancellationToken)
     {
         var cached = await repository.GetETagCacheAsync(cacheKey, cancellationToken);
@@ -283,7 +288,7 @@ public sealed class GitHubReleaseClient(
             return (cached.ResponseJson, true);
         }
 
-        response.EnsureSuccessStatusCode();
+        EnsureSuccess(response, notFoundMessage);
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
 
         string? etag = response.Headers.ETag?.ToString();
@@ -301,6 +306,37 @@ public sealed class GitHubReleaseClient(
 
         return (body, false);
     }
+
+    private static void EnsureSuccess(HttpResponseMessage response, string notFoundMessage)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        bool rateLimited = response.StatusCode == HttpStatusCode.TooManyRequests ||
+            (response.StatusCode == HttpStatusCode.Forbidden &&
+             (response.Headers.RetryAfter is not null || ReadHeader(response, "X-RateLimit-Remaining") == "0"));
+
+        string message = response.StatusCode switch
+        {
+            _ when rateLimited => $"GitHub API rate limit reached.{DescribeRateLimitReset(response)} A personal access token raises the limit: hangar token set github",
+            HttpStatusCode.NotFound => notFoundMessage,
+            HttpStatusCode.Unauthorized => "GitHub rejected the stored access token. Replace it with: hangar token set github",
+            HttpStatusCode.Forbidden => "GitHub denied access. The stored access token may lack permission for this repository.",
+            _ => $"GitHub answered HTTP {(int)response.StatusCode}. Try again later."
+        };
+        throw new ReleaseSourceException(message, response.StatusCode);
+    }
+
+    private static string DescribeRateLimitReset(HttpResponseMessage response) =>
+        long.TryParse(ReadHeader(response, "X-RateLimit-Reset"), NumberStyles.None, CultureInfo.InvariantCulture, out long seconds) &&
+        seconds <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
+            ? $" It resets at {DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}."
+            : " Try again later.";
+
+    private static string? ReadHeader(HttpResponseMessage response, string name) =>
+        response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
 
     private HttpRequestMessage CreateRequest(string url)
     {
