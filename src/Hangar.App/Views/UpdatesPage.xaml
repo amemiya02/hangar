@@ -4,7 +4,7 @@
     x:Name="PageRoot"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:domain="using:Hangar.Core.Domain">
+    xmlns:vm="using:Hangar.App.ViewModels">
 
     <Grid RowSpacing="14">
         <Grid.RowDefinitions>
@@ -23,6 +23,7 @@
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
             <Button Content="{x:Bind Loc.UpdatesCheckButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.CheckUpdatesCommand}" />
             <Button Content="{x:Bind Loc.UpdatesUpgradeAllButton, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}" Command="{x:Bind ViewModel.UpgradeAllCommand}" />
+            <Button Content="{x:Bind Loc.UpdatesRetryInteractively, Mode=OneWay}" Visibility="{x:Bind ViewModel.CanRetryInteractively, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}" Command="{x:Bind ViewModel.RetryInteractivelyCommand}" />
             <Button
                 Visibility="{x:Bind ViewModel.CanRestartAsAdmin, Mode=OneTime}"
                 IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}"
@@ -44,16 +45,20 @@
             Message="{x:Bind Loc.PrivilegeElevatedBannerMessage, Mode=OneWay}" />
 
         <StackPanel Grid.Row="3" Spacing="8">
-            <StackPanel Orientation="Horizontal" Spacing="10">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
                 <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="18" Height="18" />
-                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
+                <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+            </Grid>
             <InfoBar IsOpen="True" IsClosable="False" Severity="Warning" Message="{x:Bind ViewModel.WarningText, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasWarning, Mode=OneWay}" />
         </StackPanel>
 
         <ListView Grid.Row="4" ItemsSource="{x:Bind ViewModel.Updates}" SelectionMode="None">
             <ListView.ItemTemplate>
-                <DataTemplate x:DataType="domain:PackageUpdateInfo">
+                <DataTemplate x:DataType="vm:UpdateItem">
                     <Border Style="{StaticResource CardBorderStyle}" Margin="0,4">
                         <Grid ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
@@ -63,18 +68,19 @@
 
                             <StackPanel Spacing="4">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="{x:Bind DisplayName}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock Text="{x:Bind Info.DisplayName}" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                     <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,1">
-                                        <TextBlock Text="{x:Bind Provider}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                        <TextBlock Text="{x:Bind Info.Provider}" Style="{StaticResource CaptionTextBlockStyle}" />
                                     </Border>
                                 </StackPanel>
-                                <TextBlock Text="{x:Bind PackageId}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="{x:Bind Info.PackageId}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="{x:Bind Note, Mode=OneWay}" Visibility="{x:Bind HasNote, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" IsTextSelectionEnabled="True" />
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                                <TextBlock Text="{x:Bind InstalledVersion}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="{x:Bind Info.InstalledVersion}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <FontIcon Glyph="&#xE72A;" FontSize="12" />
-                                <TextBlock Text="{x:Bind AvailableVersion}" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                <TextBlock Text="{x:Bind Info.AvailableVersion}" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                 <Button Content="{Binding Source={StaticResource Loc}, Path=CommonUpgrade}" Style="{StaticResource AccentButtonStyle}" IsEnabled="{Binding ElementName=PageRoot, Path=ViewModel.Operations.IsIdle}" Click="UpgradeButton_Click" Tag="{x:Bind}" />
                             </StackPanel>
                         </Grid>

@@ -5,6 +5,7 @@ using Hangar.Core.Networking;
 using Hangar.Core.Persistence;
 using Hangar.Core.Runtime;
 using Hangar.Providers;
+using Hangar.Providers.Portable;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -39,11 +40,15 @@ public abstract class AppTestBase : IAsyncLifetime
         var services = new ServiceCollection();
         services.AddHangarServices(Paths, new NetworkOptions { MaxRetries = 0 }, Path.Combine(TempRoot, "scoop"));
         services.AddSingleton(new HttpClient(Http));
-        if (!UseRealPortableProvider)
+        services.RemoveAll<IPackageProvider>();
+        services.AddSingleton<IPackageProvider>(WinGet);
+        services.AddSingleton<IPackageProvider>(Scoop);
+        if (UseRealPortableProvider)
         {
-            services.RemoveAll<IPackageProvider>();
-            services.AddSingleton<IPackageProvider>(WinGet);
-            services.AddSingleton<IPackageProvider>(Scoop);
+            services.AddSingleton<IPackageProvider>(sp => sp.GetRequiredService<PortableReleaseProvider>());
+        }
+        else
+        {
             services.AddSingleton<IPackageProvider>(Portable);
             services.AddSingleton<IPortableReleaseProvider>(Portable);
         }
@@ -52,6 +57,7 @@ public abstract class AppTestBase : IAsyncLifetime
         services.AddSingleton<IShellService>(Shell);
         services.AddSingleton<ITokenStore>(Tokens);
         services.AddSingleton<PackageOperations>();
+        services.AddSingleton<PackageUpgrader>();
         services.AddSingleton<CatalogViewModel>();
         services.AddSingleton<InstalledViewModel>();
         services.AddSingleton<UpdatesViewModel>();

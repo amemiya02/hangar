@@ -324,7 +324,7 @@ public sealed partial class PortableViewModel : PageViewModel
             var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
             var res = await Task.Run(() => _portableProvider.InstallAsync(request, progress));
 
-            StatusText = res.Message ?? HangarLocalizer.Get("Portable.StatusInstalled");
+            StatusText = DescribeResult(res, effectiveId, "Portable.StatusInstalled", "Catalog.StatusInstallFailed");
             ReportInstalled(res);
         });
     }

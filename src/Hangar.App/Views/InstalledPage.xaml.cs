@@ -20,6 +20,9 @@ public sealed partial class InstalledPage : Page
         Unloaded += (_, _) => ViewModel.OnHidden();
     }
 
+    public static Visibility ShowIfUpdateWaits(PackageInstallStatus status) =>
+        status == PackageInstallStatus.PendingSwap ? Visibility.Visible : Visibility.Collapsed;
+
     private void UninstallButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: InstalledPackageRecord pkg } && ViewModel.UninstallCommand.CanExecute(pkg))
@@ -28,9 +31,17 @@ public sealed partial class InstalledPage : Page
         }
     }
 
+    private void FinishUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: InstalledPackageRecord pkg } && ViewModel.FinishUpdateCommand.CanExecute(pkg))
+        {
+            ViewModel.FinishUpdateCommand.Execute(pkg);
+        }
+    }
+
     private void RollbackButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: PackageVersionRecord version } && ViewModel.RollbackVersionCommand.CanExecute(version))
+        if (sender is FrameworkElement { Tag: VersionHistoryItem { Record: var version } } && ViewModel.RollbackVersionCommand.CanExecute(version))
         {
             ViewModel.RollbackVersionCommand.Execute(version);
         }

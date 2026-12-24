@@ -51,13 +51,13 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Dialog.MotwPrimary" xml:space="preserve"><value>校验并安装</value></data>
   <data name="Dialog.Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Dialog.LockTitle" xml:space="preserve"><value>检测到正在占用“{0}”的进程</value></data>
-  <data name="Dialog.LockContent" xml:space="preserve"><value>Windows 重启管理器检测到以下进程正在占用 current 目录中的文件：
+  <data name="Dialog.LockContent" xml:space="preserve"><value>以下程序正在使用当前版本的文件：
 
 • {0}
 
-是否立即关闭这些进程以完成原子目录联接切换，或推迟至进程退出后再切换？</value></data>
+是否立即关闭它们并切换到新版本？如果保持打开，旧版本将继续生效，直到您关闭这些程序并再次运行升级。</value></data>
   <data name="Dialog.LockPrimary" xml:space="preserve"><value>立即关闭并切换</value></data>
-  <data name="Dialog.LockClose" xml:space="preserve"><value>稍后切换</value></data>
+  <data name="Dialog.LockClose" xml:space="preserve"><value>保持打开</value></data>
   <data name="Dialog.Ok" xml:space="preserve"><value>确定</value></data>
   <data name="Dialog.WinGetInteractiveRetryTitle" xml:space="preserve"><value>静默更新失败，是否改为交互式重试？</value></data>
   <data name="Dialog.WinGetInteractiveRetryContent" xml:space="preserve"><value>“{0}”在静默更新时失败：
@@ -381,4 +381,12 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Dialog.OverwritePrimary" xml:space="preserve"><value>替换</value></data>
   <data name="Rehydration.StatusExportCancelled" xml:space="preserve"><value>已取消导出，未做任何更改。</value></data>
   <data name="Rehydration.ManifestUnreadable" xml:space="preserve"><value>“{0}”不是可读取的 hangar.toml，因此未覆盖：{1}</value></data>
+  <data name="Common.UpdateWaiting" xml:space="preserve"><value>{0}：新版本已解压，但以下程序仍在使用旧版本，因此旧版本继续生效：{1}。请关闭它们，然后在“已安装”中选择“完成更新”，或再次运行升级。</value></data>
+  <data name="Common.AppInUse" xml:space="preserve"><value>{0} 未更改，因为以下程序正在使用其文件：{1}。请关闭它们后重试。</value></data>
+  <data name="Updates.UpgradeFailed" xml:space="preserve"><value>升级失败，未提供原因。</value></data>
+  <data name="Updates.StatusBatchDone" xml:space="preserve"><value>已结束：{0} 项已升级，{1} 项等待应用关闭，{2} 项失败。</value></data>
+  <data name="Updates.RetryInteractively" xml:space="preserve"><value>以交互方式重试失败的 WinGet 升级</value></data>
+  <data name="Installed.UpdateWaiting" xml:space="preserve"><value>更新待完成</value></data>
+  <data name="Installed.FinishUpdate" xml:space="preserve"><value>完成更新</value></data>
+  <data name="Installed.ActiveVersion" xml:space="preserve"><value>当前版本</value></data>
 </root>

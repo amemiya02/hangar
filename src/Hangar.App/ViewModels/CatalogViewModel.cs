@@ -132,7 +132,7 @@ public sealed partial class CatalogViewModel : InstalledStateViewModel
             ConfirmedMotwRemoval = true
         }, progress);
 
-        StatusText = result.Message ?? HangarLocalizer.Get(result.Succeeded ? "Catalog.StatusInstalled" : "Catalog.StatusInstallFailed");
+        StatusText = DescribeResult(result, item.DisplayName, "Catalog.StatusInstalled", "Catalog.StatusInstallFailed");
         ReportInstalled(result, item.LatestVersion);
         if (result.Succeeded && !result.DeferredSwap)
         {

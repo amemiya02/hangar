@@ -79,6 +79,20 @@ public abstract partial class PageViewModel(PackageOperations operations, AuditL
         }
     }
 
+    /// <summary>What an install or upgrade came to, including one that waits for a running app.</summary>
+    protected static string DescribeResult(PackageOperationResult result, string name, string succeededKey, string failedKey)
+    {
+        if (result.DeferredSwap)
+        {
+            return HangarLocalizer.Format(
+                result.Succeeded ? "Common.UpdateWaiting" : "Common.AppInUse",
+                name,
+                string.Join(", ", result.LockingProcesses ?? []));
+        }
+
+        return result.Message ?? HangarLocalizer.Get(result.Succeeded ? succeededKey : failedKey);
+    }
+
     /// <summary>Logs an unexpected error and returns its message. A proxy error names the proxy with its password.</summary>
     protected string Describe(Exception exception)
     {

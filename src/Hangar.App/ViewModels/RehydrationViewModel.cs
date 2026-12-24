@@ -170,8 +170,9 @@ public sealed partial class RehydrationViewModel : PageViewModel
 
         foreach (var action in summary.Results.Where(r => r.Succeeded).Select(r => r.Action))
         {
-            Operations.ReportChange(action.Kind == RehydrationActionKind.Remove || action.TargetVersion is not null
-                ? new PackageChange(action.Provider, action.PackageId, action.Kind == RehydrationActionKind.Remove ? null : action.TargetVersion)
+            bool isRemoved = action.Kind == RehydrationActionKind.Remove;
+            Operations.ReportChange(isRemoved || action.TargetVersion is not null
+                ? new PackageChange(action.Provider, action.PackageId, isRemoved ? null : action.TargetVersion)
                 : null);
         }
 

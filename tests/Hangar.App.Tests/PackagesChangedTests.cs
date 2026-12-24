@@ -90,7 +90,7 @@ public sealed class PackagesChangedTests : AppTestBase
         catalog.OnShown();
         await WhenIdleAsync(catalog);
 
-        Assert.Equal("Vim.Vim", Assert.Single(updates.Updates).PackageId);
+        Assert.Equal("Vim.Vim", Assert.Single(updates.Updates).Info.PackageId);
         Assert.Equal([false, true], catalog.Results.Select(r => r.IsInstalled));
     });
 

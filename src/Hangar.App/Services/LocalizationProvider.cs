@@ -149,4 +149,10 @@ public sealed class LocalizationProvider : ObservableObject
     public string SettingsPortableDirPlaceholder => HangarLocalizer.Get("Settings.PortableDirPlaceholder");
     public string SettingsSavePortableDirButton => HangarLocalizer.Get("Settings.SavePortableDirButton");
     public string SettingsResetPortableDirButton => HangarLocalizer.Get("Settings.ResetPortableDirButton");
+
+    // T8: app core
+    public string UpdatesRetryInteractively => HangarLocalizer.Get("Updates.RetryInteractively");
+    public string InstalledUpdateWaiting => HangarLocalizer.Get("Installed.UpdateWaiting");
+    public string InstalledFinishUpdate => HangarLocalizer.Get("Installed.FinishUpdate");
+    public string InstalledActiveVersion => HangarLocalizer.Get("Installed.ActiveVersion");
 }

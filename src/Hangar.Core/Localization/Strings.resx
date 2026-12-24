@@ -51,13 +51,13 @@ Hangar will verify SHA-256 checksums before extraction and inspect Authenticode 
   <data name="Dialog.MotwPrimary" xml:space="preserve"><value>Verify &amp; Install</value></data>
   <data name="Dialog.Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Dialog.LockTitle" xml:space="preserve"><value>Running Processes Locking '{0}'</value></data>
-  <data name="Dialog.LockContent" xml:space="preserve"><value>Windows Restart Manager detected open file locks in current:
+  <data name="Dialog.LockContent" xml:space="preserve"><value>These programs use the files of the current version:
 
 • {0}
 
-Close these processes now to complete the atomic junction swap, or defer the swap until they exit?</value></data>
+Close them now to switch to the new version? If you keep them open, the old version stays active until you close them and run the upgrade again.</value></data>
   <data name="Dialog.LockPrimary" xml:space="preserve"><value>Close &amp; Swap Now</value></data>
-  <data name="Dialog.LockClose" xml:space="preserve"><value>Defer Swap</value></data>
+  <data name="Dialog.LockClose" xml:space="preserve"><value>Keep Open</value></data>
   <data name="Dialog.Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Dialog.WinGetInteractiveRetryTitle" xml:space="preserve"><value>Silent update failed — retry interactively?</value></data>
   <data name="Dialog.WinGetInteractiveRetryContent" xml:space="preserve"><value>"{0}" failed during silent update:
@@ -381,4 +381,12 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Dialog.OverwritePrimary" xml:space="preserve"><value>Replace</value></data>
   <data name="Rehydration.StatusExportCancelled" xml:space="preserve"><value>Export cancelled. Nothing was changed.</value></data>
   <data name="Rehydration.ManifestUnreadable" xml:space="preserve"><value>'{0}' is not a readable hangar.toml, so it was not overwritten: {1}</value></data>
+  <data name="Common.UpdateWaiting" xml:space="preserve"><value>{0}: the new version is unpacked, but the old one stays active because these programs use it: {1}. Close them, then choose Finish update in Installed or run the upgrade again.</value></data>
+  <data name="Common.AppInUse" xml:space="preserve"><value>{0} was not changed because these programs use its files: {1}. Close them and try again.</value></data>
+  <data name="Updates.UpgradeFailed" xml:space="preserve"><value>The upgrade failed without a reason.</value></data>
+  <data name="Updates.StatusBatchDone" xml:space="preserve"><value>Finished: {0} upgraded, {1} waiting for a running app, {2} failed.</value></data>
+  <data name="Updates.RetryInteractively" xml:space="preserve"><value>Retry failed WinGet upgrades interactively</value></data>
+  <data name="Installed.UpdateWaiting" xml:space="preserve"><value>Update waiting</value></data>
+  <data name="Installed.FinishUpdate" xml:space="preserve"><value>Finish update</value></data>
+  <data name="Installed.ActiveVersion" xml:space="preserve"><value>Active</value></data>
 </root>

@@ -66,7 +66,7 @@ public sealed class UiThreadTests : AppTestBase
         await installed.RefreshCommand.ExecuteAsync(null);
 
         Assert.Equal("1.1", installed.SelectedPackage?.CurrentVersion);
-        Assert.Equal("0.8", Assert.Single(installed.SelectedVersionHistory).Version);
+        Assert.Equal("0.8", Assert.Single(installed.SelectedVersionHistory).Record.Version);
 
         installed.FilterText = "A";
         Assert.Null(installed.SelectedPackage);
