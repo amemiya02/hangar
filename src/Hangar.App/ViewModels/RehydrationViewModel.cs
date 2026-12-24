@@ -14,6 +14,7 @@ public sealed partial class RehydrationViewModel : PageViewModel
     private readonly PackageOrchestrator _orchestrator;
     private readonly RehydrationEngine _rehydrationEngine;
     private readonly IDialogService _dialogService;
+    private string _loadedToml = string.Empty;
 
     [ObservableProperty] public partial string ManifestPath { get; set; }
     [ObservableProperty] public partial string ManifestToml { get; set; } = string.Empty;
@@ -49,11 +50,84 @@ public sealed partial class RehydrationViewModel : PageViewModel
     private Task ExportCurrentMachineAsync() => RunAsync("Rehydration.StatusExportFailed", async () =>
     {
         StatusText = HangarLocalizer.Get("Rehydration.StatusExporting");
-        var manifest = await Task.Run(() => _orchestrator.ExportManifestAsync(includeLiveExternalProviders: true));
-        ManifestToml = HangarTomlSerializer.Serialize(manifest);
-        await HangarTomlSerializer.WriteFileAsync(ManifestPath, manifest);
-        StatusText = HangarLocalizer.Format("Rehydration.StatusExported", ManifestPath);
+        WarningText = string.Empty;
+        string path = ManifestPath;
+        string? oldText = File.Exists(path) ? await File.ReadAllTextAsync(path) : null;
+        var oldManifest = oldText is null ? null : ParseReplaced(path, oldText);
+        var export = await Task.Run(() => _orchestrator.ExportManifestDetailedAsync(
+            includeLiveExternalProviders: true,
+            replacedManifest: oldManifest));
+
+        if (!await ConfirmReplacingAsync(path, oldText, oldManifest, export.Manifest))
+        {
+            StatusText = HangarLocalizer.Get("Rehydration.StatusExportCancelled");
+            return;
+        }
+
+        await HangarTomlSerializer.WriteFileAsync(path, export.Manifest);
+        await LoadFileAsync(path);
+
+        var warnings = new List<string>();
+        if (export.Failures.Count > 0)
+        {
+            warnings.Add(Describe(export.Failures));
+        }
+
+        if (export.LocalOnlyPackages.Count > 0)
+        {
+            warnings.Add(HangarLocalizer.Format("Cli.ExportLocalOnly", string.Join(", ", export.LocalOnlyPackages.Select(p => p.PackageId))));
+        }
+
+        WarningText = string.Join(Environment.NewLine, warnings);
+        StatusText = HangarLocalizer.Format("Rehydration.StatusExported", path);
     });
+
+    private static HangarManifest ParseReplaced(string path, string text)
+    {
+        try
+        {
+            return HangarTomlSerializer.Parse(text);
+        }
+        catch (Exception ex)
+        {
+            throw new FormatException(HangarLocalizer.Format("Rehydration.ManifestUnreadable", path, ex.Message), ex);
+        }
+    }
+
+    /// <summary>True when the export changes neither the file nor text that exists only in the editor, or the user agrees.</summary>
+    private async Task<bool> ConfirmReplacingAsync(string path, string? oldText, HangarManifest? oldManifest, HangarManifest exported)
+    {
+        // Writing keeps these two parts of the old file.
+        string newText = HangarTomlSerializer.Serialize(
+            oldManifest is null ? exported : exported with { Settings = oldManifest.Settings, Dsc = oldManifest.Dsc });
+
+        var losses = new List<string>();
+        if (oldText is not null && !IsSameText(oldText, newText))
+        {
+            losses.Add(HangarLocalizer.Get("Dialog.OverwriteFile"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(ManifestToml) &&
+            !IsSameText(ManifestToml, _loadedToml) &&
+            !IsSameText(ManifestToml, oldText ?? string.Empty) &&
+            !IsSameText(ManifestToml, newText))
+        {
+            losses.Add(HangarLocalizer.Get("Dialog.OverwriteEditor"));
+        }
+
+        return losses.Count == 0 ||
+            await _dialogService.ConfirmOverwriteAsync(path, string.Join(Environment.NewLine + Environment.NewLine, losses));
+    }
+
+    private async Task LoadFileAsync(string path)
+    {
+        _loadedToml = await File.ReadAllTextAsync(path);
+        ManifestToml = _loadedToml;
+    }
+
+    // The text box uses its own line breaks.
+    private static bool IsSameText(string left, string right) =>
+        string.Equals(left.ReplaceLineEndings(), right.ReplaceLineEndings(), StringComparison.Ordinal);
 
     [RelayCommand]
     private Task ComputeDiffAsync() => RunAsync("Rehydration.StatusDiffFailed", async () =>
@@ -114,7 +188,7 @@ public sealed partial class RehydrationViewModel : PageViewModel
                 return null;
             }
 
-            ManifestToml = await File.ReadAllTextAsync(ManifestPath);
+            await LoadFileAsync(ManifestPath);
         }
 
         return HangarTomlSerializer.Parse(ManifestToml) with

@@ -18,6 +18,8 @@ public interface IDialogService
 
     Task<bool> ConfirmApplyPlanAsync(string changes, int removalCount);
 
+    Task<bool> ConfirmOverwriteAsync(string path, string consequence);
+
     Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount);
 
     Task<bool> ConfirmInteractiveWinGetRetryAsync(string packageName, string errorDetails);

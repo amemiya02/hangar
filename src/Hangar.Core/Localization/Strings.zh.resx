@@ -375,4 +375,10 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Dialog.ApplyPrimary" xml:space="preserve"><value>应用</value></data>
   <data name="Dialog.ApplyPrimaryRemove" xml:space="preserve"><value>移除 {0} 项并应用</value></data>
   <data name="Rehydration.StatusCompleteWithWarning" xml:space="preserve"><value>状态重建结束（耗时 {0:F1} 秒）：成功 {1} 项，失败 {2} 项。hangar.toml 中有内容未应用，请查看警告。</value></data>
+  <data name="Dialog.OverwriteTitle" xml:space="preserve"><value>导出到 {0}？</value></data>
+  <data name="Dialog.OverwriteFile" xml:space="preserve"><value>该文件已存在且内容不同。Hangar 将替换它，并在同一文件夹中将旧文件保留为 .bak。[settings] 和 [[dsc]] 会沿用；注释、override_args 以及导出内容中没有的其他细节只保留在 .bak 文件中。</value></data>
+  <data name="Dialog.OverwriteEditor" xml:space="preserve"><value>编辑器中有尚未保存到此文件的内容，导出后将被替换。</value></data>
+  <data name="Dialog.OverwritePrimary" xml:space="preserve"><value>替换</value></data>
+  <data name="Rehydration.StatusExportCancelled" xml:space="preserve"><value>已取消导出，未做任何更改。</value></data>
+  <data name="Rehydration.ManifestUnreadable" xml:space="preserve"><value>“{0}”不是可读取的 hangar.toml，因此未覆盖：{1}</value></data>
 </root>

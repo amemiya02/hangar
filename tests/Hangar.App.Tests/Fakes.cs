@@ -143,6 +143,12 @@ public sealed class FakeDialogs : IDialogService
         return Ask("apply", removalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    public Task<bool> ConfirmOverwriteAsync(string path, string consequence)
+    {
+        LastDetails = consequence;
+        return Ask("overwrite", path);
+    }
+
     public Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount)
     {
         Asked.Add($"elevate:{winGetUpdateCount}");

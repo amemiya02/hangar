@@ -375,4 +375,10 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Dialog.ApplyPrimary" xml:space="preserve"><value>Apply</value></data>
   <data name="Dialog.ApplyPrimaryRemove" xml:space="preserve"><value>Remove {0} and apply</value></data>
   <data name="Rehydration.StatusCompleteWithWarning" xml:space="preserve"><value>Rehydration finished in {0:F1}s: {1} succeeded, {2} failed. Part of hangar.toml was not applied; see the warning.</value></data>
+  <data name="Dialog.OverwriteTitle" xml:space="preserve"><value>Export to {0}?</value></data>
+  <data name="Dialog.OverwriteFile" xml:space="preserve"><value>The file exists and differs. Hangar replaces it and keeps the old one next to it as a .bak file. [settings] and [[dsc]] are carried over. Comments, override_args and other details that an export does not contain survive only in the .bak file.</value></data>
+  <data name="Dialog.OverwriteEditor" xml:space="preserve"><value>The editor holds text that is not saved in this file. The export replaces it.</value></data>
+  <data name="Dialog.OverwritePrimary" xml:space="preserve"><value>Replace</value></data>
+  <data name="Rehydration.StatusExportCancelled" xml:space="preserve"><value>Export cancelled. Nothing was changed.</value></data>
+  <data name="Rehydration.ManifestUnreadable" xml:space="preserve"><value>'{0}' is not a readable hangar.toml, so it was not overwritten: {1}</value></data>
 </root>
