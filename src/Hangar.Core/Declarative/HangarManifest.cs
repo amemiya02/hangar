@@ -11,6 +11,12 @@ public sealed record HangarManifest
     public IReadOnlyList<ScoopManifestPackage> Scoop { get; init; } = [];
     public IReadOnlyList<PortableManifestPackage> Portable { get; init; } = [];
     public IReadOnlyList<DscConfigurationEntry> Dsc { get; init; } = [];
+
+    /// <summary>Directory of the file this manifest was read from; relative [[dsc]] paths resolve against it. Not serialized.</summary>
+    public string? BaseDirectory { get; init; }
+
+    /// <summary>Keys found while parsing that this version does not understand and therefore ignored. Not serialized.</summary>
+    public IReadOnlyList<string> UnknownKeys { get; init; } = [];
 }
 
 public sealed record HangarManifestSettings

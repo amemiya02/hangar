@@ -11,6 +11,8 @@ namespace Hangar.Core.Declarative;
 /// </summary>
 public static class HangarTomlSerializer
 {
+    private const int SupportedSchemaVersion = 1;
+
     public static HangarManifest Parse(string tomlContent)
     {
         ArgumentNullException.ThrowIfNull(tomlContent);
@@ -20,14 +22,21 @@ public static class HangarTomlSerializer
         TomlTable root = TomlSerializer.Deserialize<TomlTable>(normalized)
             ?? throw new FormatException("hangar.toml could not be parsed as a valid TOML table.");
 
-        int schemaVersion = GetOptionalInt(root, "schema_version") ?? 1;
+        int schemaVersion = GetOptionalInt(root, "schema_version") ?? SupportedSchemaVersion;
+        if (schemaVersion > SupportedSchemaVersion)
+        {
+            throw new FormatException($"hangar.toml has 'schema_version' {schemaVersion}, but this version of Hangar supports up to {SupportedSchemaVersion}.");
+        }
+
         string? machineName = GetOptionalString(root, "machine_name");
 
-        var settings = ParseSettings(GetOptionalTable(root, "settings"));
-        var winget = ParseWinGet(GetOptionalTableArray(root, "winget"));
-        var scoop = ParseScoop(GetOptionalTableArray(root, "scoop"));
-        var portable = ParsePortable(GetOptionalTableArray(root, "portable"));
-        var dsc = ParseDsc(GetOptionalTableArray(root, "dsc"));
+        var unknownKeys = new List<string>();
+        CollectUnknownKeys(root, null, unknownKeys, "schema_version", "machine_name", "settings", "winget", "scoop", "portable", "dsc");
+        var settings = ParseSettings(GetOptionalTable(root, "settings"), unknownKeys);
+        var winget = ParseWinGet(GetTableArray(root, "winget"), unknownKeys);
+        var scoop = ParseScoop(GetTableArray(root, "scoop"), unknownKeys);
+        var portable = ParsePortable(GetTableArray(root, "portable"), unknownKeys);
+        var dsc = ParseDsc(GetTableArray(root, "dsc"), unknownKeys);
 
         return new HangarManifest
         {
@@ -37,7 +46,8 @@ public static class HangarTomlSerializer
             WinGet = winget,
             Scoop = scoop,
             Portable = portable,
-            Dsc = dsc
+            Dsc = dsc,
+            UnknownKeys = unknownKeys.Distinct(StringComparer.Ordinal).ToList()
         };
     }
 
@@ -46,7 +56,7 @@ public static class HangarTomlSerializer
         CancellationToken cancellationToken = default)
     {
         string content = await File.ReadAllTextAsync(filePath, Encoding.UTF8, cancellationToken);
-        return Parse(content);
+        return Parse(content) with { BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(filePath)) };
     }
 
     public static string Serialize(HangarManifest manifest)
@@ -199,28 +209,101 @@ public static class HangarTomlSerializer
         sb.AppendLine(value);
     }
 
+    /// <summary>
+    /// Atomically writes the manifest. When the file already exists, its [settings] and [[dsc]] are kept unless
+    /// <paramref name="manifest"/> brings its own, and the old file is saved as a backup next to it first.
+    /// Comments, unknown keys and package details of the old file survive only in that backup.
+    /// </summary>
+    /// <exception cref="FormatException">The existing file is not a readable manifest; it is left untouched.</exception>
     public static async Task WriteFileAsync(
         string filePath,
         HangarManifest manifest,
         CancellationToken cancellationToken = default)
     {
-        string? dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        string targetPath = ResolveSymbolicLink(Path.GetFullPath(filePath));
+        string? dir = Path.GetDirectoryName(targetPath);
         if (!string.IsNullOrEmpty(dir))
         {
             Directory.CreateDirectory(dir);
         }
 
-        string serialized = Serialize(manifest);
-        await File.WriteAllTextAsync(filePath, serialized, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
+        string serialized;
+        if (File.Exists(targetPath))
+        {
+            string existingContent = await File.ReadAllTextAsync(targetPath, Encoding.UTF8, cancellationToken);
+            serialized = Serialize(CarryOverSettingsAndDsc(manifest, existingContent, targetPath));
+            if (string.Equals(existingContent.ReplaceLineEndings(), serialized, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            BackUp(targetPath);
+        }
+        else
+        {
+            serialized = Serialize(manifest);
+        }
+
+        string tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await File.WriteAllTextAsync(tempPath, serialized, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
+            File.Move(tempPath, targetPath, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(tempPath);
+            throw;
+        }
     }
 
-    private static HangarManifestSettings ParseSettings(TomlTable? table)
+    private static string ResolveSymbolicLink(string path)
+    {
+        var file = new FileInfo(path);
+        return file.LinkTarget is null ? path : file.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
+    }
+
+    private static HangarManifest CarryOverSettingsAndDsc(HangarManifest manifest, string existingContent, string existingPath)
+    {
+        HangarManifest existing;
+        try
+        {
+            existing = Parse(existingContent);
+        }
+        catch (Exception ex) when (ex is TomlException or FormatException)
+        {
+            throw new FormatException($"'{existingPath}' was not overwritten because it is not a readable hangar.toml: {ex.Message}", ex);
+        }
+
+        return manifest with
+        {
+            Settings = manifest.Settings == new HangarManifestSettings() ? existing.Settings : manifest.Settings,
+            Dsc = manifest.Dsc.Count == 0 ? existing.Dsc : manifest.Dsc
+        };
+    }
+
+    private static void BackUp(string path)
+    {
+        // The first backup may be the only copy of a hand-written manifest, so later ones get their own name.
+        string backupPath = $"{path}.bak";
+        if (File.Exists(backupPath))
+        {
+            backupPath = $"{path}.{DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture)}.bak";
+        }
+
+        File.Copy(path, backupPath, overwrite: false);
+    }
+
+    private static HangarManifestSettings ParseSettings(TomlTable? table, List<string> unknownKeys)
     {
         if (table is null)
         {
             return new HangarManifestSettings();
         }
 
+        CollectUnknownKeys(
+            table, "settings", unknownKeys,
+            "max_concurrency", "run_defender_scan", "require_checksum_verification", "prune_unmanaged_packages", "proxy_url", "mirror_prefix");
         return new HangarManifestSettings
         {
             MaxConcurrency = Math.Clamp(GetOptionalInt(table, "max_concurrency") ?? 4, 1, 16),
@@ -232,23 +315,19 @@ public static class HangarTomlSerializer
         };
     }
 
-    private static List<WinGetManifestPackage> ParseWinGet(TomlTableArray? array)
+    private static List<WinGetManifestPackage> ParseWinGet(List<TomlTable> tables, List<string> unknownKeys)
     {
-        if (array is null)
+        var list = new List<WinGetManifestPackage>(tables.Count);
+        foreach (var table in tables)
         {
-            return [];
-        }
-
-        var list = new List<WinGetManifestPackage>(array.Count);
-        foreach (var table in array)
-        {
+            CollectUnknownKeys(table, "winget", unknownKeys, "id", "source", "version", "scope", "custom_args", "args", "override_args");
             string id = GetRequiredString(table, "id", "winget");
             list.Add(new WinGetManifestPackage
             {
                 Id = id,
                 Source = GetOptionalString(table, "source") ?? "winget",
                 Version = GetOptionalString(table, "version"),
-                Scope = EnumDatabaseConversions.ParseInstallScope(GetOptionalString(table, "scope")),
+                Scope = EnumDatabaseConversions.ParseInstallScope(GetOptionalChoice(table, "scope", "user", "machine", "system")),
                 CustomArgs = GetOptionalString(table, "custom_args") ?? GetOptionalString(table, "args"),
                 OverrideArgs = GetOptionalString(table, "override_args")
             });
@@ -257,16 +336,12 @@ public static class HangarTomlSerializer
         return list;
     }
 
-    private static List<ScoopManifestPackage> ParseScoop(TomlTableArray? array)
+    private static List<ScoopManifestPackage> ParseScoop(List<TomlTable> tables, List<string> unknownKeys)
     {
-        if (array is null)
+        var list = new List<ScoopManifestPackage>(tables.Count);
+        foreach (var table in tables)
         {
-            return [];
-        }
-
-        var list = new List<ScoopManifestPackage>(array.Count);
-        foreach (var table in array)
-        {
+            CollectUnknownKeys(table, "scoop", unknownKeys, "bucket", "name", "version");
             string name = GetRequiredString(table, "name", "scoop");
             list.Add(new ScoopManifestPackage
             {
@@ -279,48 +354,42 @@ public static class HangarTomlSerializer
         return list;
     }
 
-    private static List<PortableManifestPackage> ParsePortable(TomlTableArray? array)
+    private static List<PortableManifestPackage> ParsePortable(List<TomlTable> tables, List<string> unknownKeys)
     {
-        if (array is null)
+        var list = new List<PortableManifestPackage>(tables.Count);
+        foreach (var table in tables)
         {
-            return [];
-        }
-
-        var list = new List<PortableManifestPackage>(array.Count);
-        foreach (var table in array)
-        {
+            CollectUnknownKeys(
+                table, "portable", unknownKeys,
+                "id", "repo", "source", "version", "asset_match", "asset_match_mode", "strip_root", "persist", "shims", "shortcuts");
             string id = GetRequiredString(table, "id", "portable");
             string repo = GetRequiredString(table, "repo", "portable");
             string? assetMatch = GetOptionalString(table, "asset_match");
-            string? modeText = GetOptionalString(table, "asset_match_mode");
-            AssetMatchMode matchMode = !string.IsNullOrWhiteSpace(modeText)
+            string? modeText = GetOptionalChoice(table, "asset_match_mode", "heuristic", "regex", "glob");
+            AssetMatchMode matchMode = modeText is not null
                 ? EnumDatabaseConversions.ParseAssetMatchMode(modeText)
                 : (!string.IsNullOrWhiteSpace(assetMatch) ? AssetMatchMode.Regex : AssetMatchMode.Heuristic);
 
             var shims = new List<ShimDefinition>();
-            if (GetOptionalTableArray(table, "shims") is { } shimTables)
+            foreach (var s in GetTableArray(table, "shims"))
             {
-                foreach (var s in shimTables)
-                {
-                    shims.Add(new ShimDefinition(
-                        Name: GetRequiredString(s, "name", "portable.shims"),
-                        TargetRelativePath: GetRequiredString(s, "target", "portable.shims"),
-                        DefaultArgs: GetOptionalString(s, "args"),
-                        Subsystem: EnumDatabaseConversions.ParseShimSubsystem(GetOptionalString(s, "subsystem"))));
-                }
+                CollectUnknownKeys(s, "portable.shims", unknownKeys, "name", "target", "args", "subsystem");
+                shims.Add(new ShimDefinition(
+                    Name: GetRequiredString(s, "name", "portable.shims"),
+                    TargetRelativePath: GetRequiredString(s, "target", "portable.shims"),
+                    DefaultArgs: GetOptionalString(s, "args"),
+                    Subsystem: EnumDatabaseConversions.ParseShimSubsystem(GetOptionalChoice(s, "subsystem", "cli", "gui"))));
             }
 
             var shortcuts = new List<ShortcutDefinition>();
-            if (GetOptionalTableArray(table, "shortcuts") is { } shortcutTables)
+            foreach (var sc in GetTableArray(table, "shortcuts"))
             {
-                foreach (var sc in shortcutTables)
-                {
-                    shortcuts.Add(new ShortcutDefinition(
-                        Name: GetRequiredString(sc, "name", "portable.shortcuts"),
-                        TargetRelativePath: GetRequiredString(sc, "target", "portable.shortcuts"),
-                        Arguments: GetOptionalString(sc, "args"),
-                        IconRelativePath: GetOptionalString(sc, "icon")));
-                }
+                CollectUnknownKeys(sc, "portable.shortcuts", unknownKeys, "name", "target", "args", "icon");
+                shortcuts.Add(new ShortcutDefinition(
+                    Name: GetRequiredString(sc, "name", "portable.shortcuts"),
+                    TargetRelativePath: GetRequiredString(sc, "target", "portable.shortcuts"),
+                    Arguments: GetOptionalString(sc, "args"),
+                    IconRelativePath: GetOptionalString(sc, "icon")));
             }
 
             var persist = GetOptionalStringArray(table, "persist");
@@ -343,16 +412,12 @@ public static class HangarTomlSerializer
         return list;
     }
 
-    private static List<DscConfigurationEntry> ParseDsc(TomlTableArray? array)
+    private static List<DscConfigurationEntry> ParseDsc(List<TomlTable> tables, List<string> unknownKeys)
     {
-        if (array is null)
+        var list = new List<DscConfigurationEntry>(tables.Count);
+        foreach (var table in tables)
         {
-            return [];
-        }
-
-        var list = new List<DscConfigurationEntry>(array.Count);
-        foreach (var table in array)
-        {
+            CollectUnknownKeys(table, "dsc", unknownKeys, "name", "configuration_file", "accept_agreements");
             list.Add(new DscConfigurationEntry
             {
                 Name = GetRequiredString(table, "name", "dsc"),
@@ -385,11 +450,53 @@ public static class HangarTomlSerializer
         return "github";
     }
 
-    private static TomlTable? GetOptionalTable(TomlTable table, string key) =>
-        table.TryGetValue(key, out object? val) ? val as TomlTable : null;
+    private static void CollectUnknownKeys(TomlTable table, string? section, List<string> unknownKeys, params ReadOnlySpan<string> known)
+    {
+        foreach (string key in table.Keys)
+        {
+            if (!known.Contains(key))
+            {
+                unknownKeys.Add(section is null ? key : $"{section}.{key}");
+            }
+        }
+    }
 
-    private static TomlTableArray? GetOptionalTableArray(TomlTable table, string key) =>
-        table.TryGetValue(key, out object? val) ? val as TomlTableArray : null;
+    private static FormatException WrongType(string key, string expected, object value)
+    {
+        string found = value switch
+        {
+            TomlTable => "a table",
+            TomlTableArray or TomlArray => "an array",
+            _ => $"'{Convert.ToString(value, CultureInfo.InvariantCulture)}'"
+        };
+        return new FormatException($"Key '{key}' in hangar.toml must be {expected}, but is {found}.");
+    }
+
+    private static TomlTable? GetOptionalTable(TomlTable table, string key)
+    {
+        if (!table.TryGetValue(key, out object? val) || val is null)
+        {
+            return null;
+        }
+
+        return val as TomlTable ?? throw WrongType(key, $"a [{key}] table", val);
+    }
+
+    /// <summary>Reads both the [[key]] form and the equivalent inline form key = [{ ... }].</summary>
+    private static List<TomlTable> GetTableArray(TomlTable table, string key)
+    {
+        if (!table.TryGetValue(key, out object? val) || val is null)
+        {
+            return [];
+        }
+
+        return val switch
+        {
+            TomlTableArray tables => [.. tables],
+            TomlArray array when array.All(item => item is TomlTable) => array.Cast<TomlTable>().ToList(),
+            _ => throw WrongType(key, "an array of tables ([[...]])", val)
+        };
+    }
 
     private static string GetRequiredString(TomlTable table, string key, string section)
     {
@@ -409,7 +516,23 @@ public static class HangarTomlSerializer
             return null;
         }
 
-        return Convert.ToString(val, CultureInfo.InvariantCulture);
+        return val as string ?? throw WrongType(key, "a quoted string", val);
+    }
+
+    private static string? GetOptionalChoice(TomlTable table, string key, params ReadOnlySpan<string> allowed)
+    {
+        string? value = GetOptionalString(table, key);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (!allowed.Contains(value.Trim().ToLowerInvariant()))
+        {
+            throw new FormatException($"Key '{key}' in hangar.toml has unknown value '{value}'. Expected one of: {string.Join(", ", allowed)}.");
+        }
+
+        return value;
     }
 
     private static int? GetOptionalInt(TomlTable table, string key)
@@ -419,7 +542,9 @@ public static class HangarTomlSerializer
             return null;
         }
 
-        return Convert.ToInt32(val, CultureInfo.InvariantCulture);
+        return val is long and >= int.MinValue and <= int.MaxValue
+            ? (int)(long)val
+            : throw WrongType(key, "an integer in range", val);
     }
 
     private static bool? GetOptionalBool(TomlTable table, string key)
@@ -429,26 +554,22 @@ public static class HangarTomlSerializer
             return null;
         }
 
-        return Convert.ToBoolean(val, CultureInfo.InvariantCulture);
+        return val is bool flag ? flag : throw WrongType(key, "true or false", val);
     }
 
     private static List<string> GetOptionalStringArray(TomlTable table, string key)
     {
-        if (!table.TryGetValue(key, out object? val) || val is not TomlArray arr)
+        if (!table.TryGetValue(key, out object? val) || val is null)
         {
             return [];
         }
 
-        var result = new List<string>(arr.Count);
-        foreach (object? item in arr)
+        if (val is not TomlArray array || array.Any(item => item is not string))
         {
-            if (item is string s && !string.IsNullOrWhiteSpace(s))
-            {
-                result.Add(s);
-            }
+            throw WrongType(key, "an array of quoted strings", val);
         }
 
-        return result;
+        return array.Cast<string>().Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
     }
 
     private static string Bool(bool value) => value ? "true" : "false";
