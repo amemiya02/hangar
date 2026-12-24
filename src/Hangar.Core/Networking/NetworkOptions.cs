@@ -2,6 +2,8 @@ namespace Hangar.Core.Networking;
 
 public sealed record NetworkOptions
 {
+    private static readonly string[] MirroredHosts = ["github.com", "githubusercontent.com", "gitlab.com"];
+
     /// <summary>
     /// Optional custom proxy URL (e.g., "http://127.0.0.1:7890" or "socks5://127.0.0.1:1080").
     /// When null/empty, Hangar inherits the Windows system proxy automatically.
@@ -9,7 +11,7 @@ public sealed record NetworkOptions
     public string? ProxyUrl { get; init; }
 
     /// <summary>
-    /// Optional mirror URL prefix applied to GitHub/GitLab download URLs
+    /// Optional mirror URL prefix applied to download URLs on github.com, githubusercontent.com and gitlab.com
     /// (e.g., "https://ghproxy.example.com/").
     /// </summary>
     public string? MirrorPrefix { get; init; }
@@ -31,6 +33,9 @@ public sealed record NetworkOptions
     /// </summary>
     public TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>Names of stored settings that were left out because their value is not usable.</summary>
+    public IReadOnlyList<string> IgnoredSettings { get; init; } = [];
+
     public string ApplyMirror(string originalUrl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(originalUrl);
@@ -39,15 +44,9 @@ public sealed record NetworkOptions
             return originalUrl;
         }
 
-        // Only rewrite remote HTTP(S) URLs, never localhost/loopback or already-mirrored URLs.
         if (!Uri.TryCreate(originalUrl, UriKind.Absolute, out var uri) ||
-            uri.IsLoopback ||
-            originalUrl.StartsWith(MirrorPrefix, StringComparison.OrdinalIgnoreCase))
-        {
-            return originalUrl;
-        }
-
-        if (uri.Scheme is not ("http" or "https"))
+            uri.Scheme is not ("http" or "https") ||
+            !MirroredHosts.Any(host => IsHostOrSubdomain(uri.Host, host)))
         {
             return originalUrl;
         }
@@ -60,4 +59,8 @@ public sealed record NetworkOptions
 
         return prefix + originalUrl;
     }
+
+    private static bool IsHostOrSubdomain(string host, string domain) =>
+        host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
 }

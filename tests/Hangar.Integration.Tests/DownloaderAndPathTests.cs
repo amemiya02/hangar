@@ -48,6 +48,19 @@ public sealed class DownloaderAndPathTests : IDisposable
             opts.ApplyMirror("http://127.0.0.1:8080/local.zip"));
     }
 
+    [Theory]
+    [InlineData("https://github.com/org/repo/releases/download/v1/app.zip", true)]
+    [InlineData("https://objects.githubusercontent.com/x/app.zip", true)]
+    [InlineData("https://gitlab.com/org/repo/-/releases/v1/downloads/app.zip", true)]
+    [InlineData("https://gitlab.example.com/org/repo/-/releases/v1/downloads/app.zip", false)]
+    [InlineData("https://notgithub.com/app.zip", false)]
+    [InlineData("https://dl.example.com/app.zip", false)]
+    public void MirrorServesOnlyGitHubAndGitLabDownloads(string url, bool mirrored)
+    {
+        var opts = new NetworkOptions { MirrorPrefix = "https://gh.mirror.local/" };
+        Assert.Equal(mirrored ? "https://gh.mirror.local/" + url : url, opts.ApplyMirror(url));
+    }
+
     [Fact]
     public void UserPathManagerEditsTokensIdempotentlyWithoutExpandingExistingVariables()
     {
