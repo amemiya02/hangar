@@ -49,7 +49,7 @@ public sealed partial class RehydrationViewModel : PageViewModel
     private Task ExportCurrentMachineAsync() => RunAsync("Rehydration.StatusExportFailed", async () =>
     {
         StatusText = HangarLocalizer.Get("Rehydration.StatusExporting");
-        var manifest = await _orchestrator.ExportManifestAsync(includeLiveExternalProviders: true);
+        var manifest = await Task.Run(() => _orchestrator.ExportManifestAsync(includeLiveExternalProviders: true));
         ManifestToml = HangarTomlSerializer.Serialize(manifest);
         await HangarTomlSerializer.WriteFileAsync(ManifestPath, manifest);
         StatusText = HangarLocalizer.Format("Rehydration.StatusExported", ManifestPath);
@@ -70,7 +70,7 @@ public sealed partial class RehydrationViewModel : PageViewModel
         }
 
         var manifest = HangarTomlSerializer.Parse(ManifestToml);
-        var plan = await _rehydrationEngine.PlanAsync(manifest, includeLiveExternalProviders: true);
+        var plan = await Task.Run(() => _rehydrationEngine.PlanAsync(manifest, includeLiveExternalProviders: true));
 
         PlannedActions.Clear();
         foreach (var action in plan.Actions)
@@ -108,11 +108,11 @@ public sealed partial class RehydrationViewModel : PageViewModel
                 ExecutionLog.Add($"[{p.CompletedCount}/{p.TotalCount}] {p.CurrentItem}: {p.StatusMessage}");
             });
 
-            var summary = await _rehydrationEngine.ApplyAsync(
+            var summary = await Task.Run(() => _rehydrationEngine.ApplyAsync(
                 manifest,
                 confirmedMotwRemoval: true,
                 includeLiveExternalProviders: true,
-                progress: progress);
+                progress: progress));
 
             ProgressPercent = 100;
             StatusText = HangarLocalizer.Format(

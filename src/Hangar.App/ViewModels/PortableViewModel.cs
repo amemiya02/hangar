@@ -145,7 +145,7 @@ public sealed partial class PortableViewModel : PageViewModel
     {
         string target = string.IsNullOrWhiteSpace(ScanDirectoryPath) ? _paths.AppsDirectory : ScanDirectoryPath.Trim();
         var existing = await _repository.GetInstalledPackagesAsync(PackageProviderKind.Portable);
-        var found = _adoptionService.ScanDirectory(target, existing);
+        var found = await Task.Run(() => _adoptionService.ScanDirectory(target, existing));
 
         ScannedFolders.Clear();
         foreach (var item in found)
@@ -169,12 +169,13 @@ public sealed partial class PortableViewModel : PageViewModel
 
         await RunOperationAsync("Portable.AdoptFailed", async () =>
         {
-            var res = await _adoptionService.AdoptExistingDirectoryAsync(new PortableAdoptRequest
+            var request = new PortableAdoptRequest
             {
                 FolderPath = AdoptFolderPath.Trim(),
                 RepoUrl = string.IsNullOrWhiteSpace(AdoptRepoUrl) ? null : AdoptRepoUrl.Trim(),
                 Version = string.IsNullOrWhiteSpace(AdoptVersion) ? null : AdoptVersion.Trim()
-            });
+            };
+            var res = await Task.Run(() => _adoptionService.AdoptExistingDirectoryAsync(request));
 
             if (res.Succeeded && !string.IsNullOrWhiteSpace(ScanDirectoryPath) && Directory.Exists(ScanDirectoryPath.Trim()))
             {
@@ -223,7 +224,8 @@ public sealed partial class PortableViewModel : PageViewModel
         await RunAsync("Portable.StatusInspectFailed", async () =>
         {
             StatusText = HangarLocalizer.Format("Portable.StatusFetching", RepoOrUrl);
-            _lastRelease = await _portableProvider.GetLatestReleaseAsync(RepoOrUrl.Trim());
+            string repo = RepoOrUrl.Trim();
+            _lastRelease = await Task.Run(() => _portableProvider.GetLatestReleaseAsync(repo));
             LatestTagInfo = HangarLocalizer.Format(
                 "Portable.LatestTagInfo",
                 _lastRelease.Repository,
@@ -306,8 +308,7 @@ public sealed partial class PortableViewModel : PageViewModel
                 return;
             }
 
-            var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
-            var res = await _portableProvider.InstallAsync(new PackageInstallRequest
+            var request = new PackageInstallRequest
             {
                 PackageId = effectiveId,
                 RepoUrl = RepoOrUrl.Trim(),
@@ -318,7 +319,9 @@ public sealed partial class PortableViewModel : PageViewModel
                 RunDefenderScan = RunDefenderScan,
                 RequireChecksumVerification = RequireChecksum,
                 ConfirmedMotwRemoval = true
-            }, progress);
+            };
+            var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
+            var res = await Task.Run(() => _portableProvider.InstallAsync(request, progress));
 
             StatusText = res.Message ?? HangarLocalizer.Get("Portable.StatusInstalled");
         });

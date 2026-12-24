@@ -100,11 +100,14 @@ public sealed class FakePortableProvider() : FakeProvider(PackageProviderKind.Po
 {
     public IReadOnlyList<string> AssetNames { get; set; } = ["tool-x86_64-pc-windows-msvc.zip", "tool-linux-x64.tar.gz"];
 
-    public Task<ReleaseDescriptor> GetLatestReleaseAsync(string repositoryOrUrl, bool includePrerelease = false, CancellationToken cancellationToken = default) =>
-        Error is null
+    public Task<ReleaseDescriptor> GetLatestReleaseAsync(string repositoryOrUrl, bool includePrerelease = false, CancellationToken cancellationToken = default)
+    {
+        CallThreads.Enqueue(Environment.CurrentManagedThreadId);
+        return Error is null
             ? Task.FromResult(new ReleaseDescriptor(
                 repositoryOrUrl, "v2.0", "2.0", null, null, false, null, [.. AssetNames.Select(n => new ReleaseAsset(n, $"https://example.com/{n}"))]))
             : Task.FromException<ReleaseDescriptor>(new HttpRequestException(Error));
+    }
 
     public Task<ReleaseDescriptor> GetReleaseByTagAsync(string repositoryOrUrl, string tag, CancellationToken cancellationToken = default) =>
         GetLatestReleaseAsync(repositoryOrUrl, false, cancellationToken);

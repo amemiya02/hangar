@@ -22,6 +22,7 @@ public sealed record ManifestExport(
 /// <summary>
 /// Unified package orchestration façade spanning WinGet (COM), Scoop (Native JSON/Git),
 /// and Portable (GitHub/GitLab/Direct Archives) providers plus SQLite state snapshots.
+/// Providers run on the thread pool: their COM, file and SQLite loops would otherwise block the caller's UI thread.
 /// </summary>
 public sealed class PackageOrchestrator
 {
@@ -219,7 +220,7 @@ public sealed class PackageOrchestrator
             ? (_providers.TryGetValue(filter, out var p) ? new[] { p } : [])
             : _providers.Values.ToArray();
 
-        var batches = await Task.WhenAll(targets.Select(async provider =>
+        var batches = await Task.WhenAll(targets.Select(provider => Task.Run(async () =>
         {
             try
             {
@@ -243,7 +244,7 @@ public sealed class PackageOrchestrator
             {
                 return new ProviderResults<T>([], [new ProviderFailure(provider.Kind, ex.Message)]);
             }
-        }));
+        }, cancellationToken)));
 
         return new ProviderResults<T>(batches.SelectMany(b => b.Items).ToList(), batches.SelectMany(b => b.Failures).ToList())
         {
@@ -342,19 +343,19 @@ public sealed class PackageOrchestrator
         PackageInstallRequest request,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        GetProvider(provider).InstallAsync(request, progress, cancellationToken);
+        Task.Run(() => GetProvider(provider).InstallAsync(request, progress, cancellationToken), cancellationToken);
 
     public Task<PackageOperationResult> UpgradeAsync(
         PackageProviderKind provider,
         PackageUpgradeRequest request,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        GetProvider(provider).UpgradeAsync(request, progress, cancellationToken);
+        Task.Run(() => GetProvider(provider).UpgradeAsync(request, progress, cancellationToken), cancellationToken);
 
     public Task<PackageOperationResult> UninstallAsync(
         PackageProviderKind provider,
         PackageUninstallRequest request,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        GetProvider(provider).UninstallAsync(request, progress, cancellationToken);
+        Task.Run(() => GetProvider(provider).UninstallAsync(request, progress, cancellationToken), cancellationToken);
 }

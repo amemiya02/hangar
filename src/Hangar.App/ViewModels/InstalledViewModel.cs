@@ -64,6 +64,7 @@ public sealed partial class InstalledViewModel : PageViewModel
     {
         _allItems = [.. await _orchestrator.GetAllInstalledAsync()];
         ApplyFilter();
+        await LoadVersionHistoryAsync(SelectedPackage);
     }
 
     [RelayCommand]
@@ -86,14 +87,14 @@ public sealed partial class InstalledViewModel : PageViewModel
     [RelayCommand]
     private async Task RollbackVersionAsync(PackageVersionRecord version)
     {
-        if (SelectedPackage is not { Provider: PackageProviderKind.Portable } pkg)
+        if (SelectedPackage is not { Provider: PackageProviderKind.Portable } pkg || version.InstalledPackageId != pkg.Id)
         {
             return;
         }
 
         await RunOperationAsync("Installed.StatusRollbackFailed", async () =>
         {
-            var res = await _portableRuntime.RollbackAsync(pkg.PackageId, version.Version, pkg.Source);
+            var res = await Task.Run(() => _portableRuntime.RollbackAsync(pkg.PackageId, version.Version, pkg.Source));
             StatusText = res.Message ?? HangarLocalizer.Get("Installed.StatusRollbackDone");
             await ReloadAsync();
         });
@@ -101,13 +102,13 @@ public sealed partial class InstalledViewModel : PageViewModel
 
     private async Task LoadVersionHistoryAsync(InstalledPackageRecord? pkg)
     {
-        SelectedVersionHistory.Clear();
-        if (pkg is null)
+        var versions = pkg is null ? [] : await _repository.GetVersionHistoryAsync(pkg.Id);
+        if (pkg?.Id != SelectedPackage?.Id)
         {
             return;
         }
 
-        var versions = await _repository.GetVersionHistoryAsync(pkg.Id);
+        SelectedVersionHistory.Clear();
         foreach (var v in versions)
         {
             SelectedVersionHistory.Add(v);
@@ -116,6 +117,8 @@ public sealed partial class InstalledViewModel : PageViewModel
 
     private void ApplyFilter()
     {
+        // The list view drops its selection when the items are replaced.
+        string? selectedId = SelectedPackage?.Id;
         FilteredPackages.Clear();
         string needle = FilterText.Trim();
         foreach (var item in _allItems)
@@ -128,5 +131,7 @@ public sealed partial class InstalledViewModel : PageViewModel
                 FilteredPackages.Add(item);
             }
         }
+
+        SelectedPackage = FilteredPackages.FirstOrDefault(p => p.Id == selectedId);
     }
 }

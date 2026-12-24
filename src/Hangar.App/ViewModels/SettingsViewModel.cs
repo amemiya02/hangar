@@ -149,7 +149,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         AppUpdateStatus = HangarLocalizer.Format("Settings.AppUpdateChecking", SelfUpdateService.DefaultRepository);
         try
         {
-            _lastAppUpdateCheck = await _selfUpdateService.CheckForUpdateAsync();
+            _lastAppUpdateCheck = await Task.Run(() => _selfUpdateService.CheckForUpdateAsync());
             IsAppUpdateAvailable = _lastAppUpdateCheck.IsUpdateAvailable;
             AppUpdateStatus = DescribeAppUpdate(_lastAppUpdateCheck);
         }
@@ -175,10 +175,10 @@ public sealed partial class SettingsViewModel : PageViewModel
         try
         {
             var progress = new Progress<OperationProgress>(p => AppUpdateStatus = $"[{p.Stage}] {p.Message}");
-            var result = await _selfUpdateService.DownloadStageAndLaunchUpdaterAsync(
+            var result = await Task.Run(() => _selfUpdateService.DownloadStageAndLaunchUpdaterAsync(
                 _lastAppUpdateCheck,
                 relaunchExecutableOverride: Environment.ProcessPath,
-                progress: progress);
+                progress: progress));
 
             AppUpdateStatus = result.Message;
             if (result.Succeeded && result.RestartRequired)
