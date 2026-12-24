@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Hangar.Core.Declarative;
 using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
@@ -27,6 +29,11 @@ public sealed partial class PortableViewModel : PageViewModel
     [ObservableProperty] public partial string PersistSpec { get; set; } = string.Empty;
     [ObservableProperty] public partial bool RunDefenderScan { get; set; }
     [ObservableProperty] public partial bool RequireChecksum { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRuleError))]
+    public partial string RuleError { get; private set; } = string.Empty;
+
     [ObservableProperty] public partial string LatestTagInfo { get; set; } = string.Empty;
     [ObservableProperty] public partial string ScanDirectoryPath { get; set; } = string.Empty;
     [ObservableProperty] public partial ScannedPortableFolder? SelectedScannedFolder { get; set; }
@@ -34,6 +41,8 @@ public sealed partial class PortableViewModel : PageViewModel
     [ObservableProperty] public partial string AdoptRepoUrl { get; set; } = string.Empty;
     [ObservableProperty] public partial string AdoptVersion { get; set; } = string.Empty;
     [ObservableProperty] public partial string AdoptStatusText { get; set; } = string.Empty;
+
+    public bool HasRuleError => RuleError.Length > 0;
 
     public ObservableCollection<LocalizedOption> MatchModes { get; } = [];
     public ObservableCollection<AssetScoreResult> ScoredAssets { get; } = [];
@@ -61,6 +70,37 @@ public sealed partial class PortableViewModel : PageViewModel
         HangarLocalizer.LanguageChanged += () => RefreshLocalizedText(resetStatus: _lastRelease is null && !IsBusy);
     }
 
+    partial void OnCustomRuleChanged(string value)
+    {
+        // As in the command line, a rule needs a mode that uses it.
+        if (!string.IsNullOrWhiteSpace(value) && MatchMode == AssetMatchMode.Heuristic)
+        {
+            SelectedMatchMode = MatchModes.First(o => o.Value == PortableSpecParser.ResolveMatchMode(value, MatchMode).ToString());
+        }
+        else
+        {
+            ReScoreLastRelease();
+        }
+    }
+
+    partial void OnSelectedMatchModeChanged(LocalizedOption? value)
+    {
+        // The combo box selects nothing for a moment while its texts are replaced.
+        if (value is null)
+        {
+            return;
+        }
+
+        if (MatchMode == AssetMatchMode.Heuristic && !string.IsNullOrWhiteSpace(CustomRule))
+        {
+            CustomRule = string.Empty;
+        }
+        else
+        {
+            ReScoreLastRelease();
+        }
+    }
+
     partial void OnSelectedScannedFolderChanged(ScannedPortableFolder? value)
     {
         if (value is null)
@@ -75,6 +115,8 @@ public sealed partial class PortableViewModel : PageViewModel
             AdoptRepoUrl = value.ManagedRepoUrl;
         }
     }
+
+    private AssetMatchMode MatchMode => EnumDatabaseConversions.ParseAssetMatchMode(SelectedMatchMode?.Value ?? "Heuristic");
 
     private static string SuggestDefaultScanDirectory(HangarPaths paths)
     {
@@ -193,25 +235,40 @@ public sealed partial class PortableViewModel : PageViewModel
         });
     }
 
+    /// <summary>A rule that cannot be used is reported, and the last usable ranking stays.</summary>
     [RelayCommand]
     private void ReScoreLastRelease()
     {
-        ScoredAssets.Clear();
-        if (_lastRelease is null)
+        string? rule = string.IsNullOrWhiteSpace(CustomRule) ? null : CustomRule.Trim();
+        var mode = PortableSpecParser.ResolveMatchMode(rule, MatchMode);
+        try
         {
-            return;
+            if (rule is not null)
+            {
+                _ = HeuristicAssetScorer.CompileCustomRule(rule, mode);
+            }
+
+            var scored = _assetScorer.ScoreAssets(
+                _lastRelease?.Assets ?? [],
+                EnumDatabaseConversions.GetHostArchitecture(),
+                rule,
+                mode);
+
+            ScoredAssets.Clear();
+            foreach (var s in scored)
+            {
+                ScoredAssets.Add(s);
+            }
+
+            RuleError = string.Empty;
         }
-
-        var mode = EnumDatabaseConversions.ParseAssetMatchMode(SelectedMatchMode?.Value ?? "Heuristic");
-        var scored = _assetScorer.ScoreAssets(
-            _lastRelease.Assets,
-            EnumDatabaseConversions.GetHostArchitecture(),
-            string.IsNullOrWhiteSpace(CustomRule) ? null : CustomRule.Trim(),
-            mode);
-
-        foreach (var s in scored)
+        catch (RegexParseException ex)
         {
-            ScoredAssets.Add(s);
+            RuleError = HangarLocalizer.Format("Portable.RuleInvalid", ex.Message);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            RuleError = HangarLocalizer.Get("Portable.RuleTooSlow");
         }
     }
 
@@ -223,6 +280,24 @@ public sealed partial class PortableViewModel : PageViewModel
             return;
         }
 
+        if (RuleError.Length > 0)
+        {
+            StatusText = RuleError;
+            return;
+        }
+
+        var shims = new List<ShimDefinition>();
+        foreach (string spec in SplitList(ShimsSpec))
+        {
+            if (!PortableSpecParser.TryParseShim(spec, out var shim))
+            {
+                StatusText = HangarLocalizer.Format("Portable.ShimInvalid", spec);
+                return;
+            }
+
+            shims.Add(shim);
+        }
+
         await RunOperationAsync("Portable.StatusInstallError", async () =>
         {
             string effectiveId = string.IsNullOrWhiteSpace(AppId) ? RepoOrUrl.Trim() : AppId.Trim();
@@ -231,30 +306,15 @@ public sealed partial class PortableViewModel : PageViewModel
                 return;
             }
 
-            var shims = ShimsSpec
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(s => s.Split('=', 2))
-                .Where(p => p.Length == 2)
-                .Select(p => new ShimDefinition(p[0].Trim(), p[1].Trim()))
-                .ToList();
-
-            var persist = PersistSpec
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .ToList();
-
-            var mode = string.IsNullOrWhiteSpace(CustomRule)
-                ? AssetMatchMode.Heuristic
-                : EnumDatabaseConversions.ParseAssetMatchMode(SelectedMatchMode?.Value ?? "Heuristic");
-
             var progress = new Progress<OperationProgress>(p => StatusText = $"[{p.Stage}] {p.Message}");
             var res = await _portableProvider.InstallAsync(new PackageInstallRequest
             {
                 PackageId = effectiveId,
                 RepoUrl = RepoOrUrl.Trim(),
                 AssetMatchRule = string.IsNullOrWhiteSpace(CustomRule) ? null : CustomRule.Trim(),
-                AssetMatchMode = mode,
+                AssetMatchMode = PortableSpecParser.ResolveMatchMode(CustomRule, MatchMode),
                 Shims = shims,
-                PersistPaths = persist,
+                PersistPaths = SplitList(PersistSpec),
                 RunDefenderScan = RunDefenderScan,
                 RequireChecksumVerification = RequireChecksum,
                 ConfirmedMotwRemoval = true
@@ -263,4 +323,7 @@ public sealed partial class PortableViewModel : PageViewModel
             StatusText = res.Message ?? HangarLocalizer.Get("Portable.StatusInstalled");
         });
     }
+
+    private static string[] SplitList(string text) =>
+        text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

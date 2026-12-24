@@ -354,4 +354,7 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Updates.StatusUpgradeFailed" xml:space="preserve"><value>升级失败：{0}</value></data>
   <data name="Portable.AdoptFailed" xml:space="preserve"><value>无法扫描或接管该文件夹：{0}</value></data>
   <data name="Settings.StatusFailed" xml:space="preserve"><value>无法读取或更改设置：{0}</value></data>
+  <data name="Portable.RuleInvalid" xml:space="preserve"><value>这不是有效的正则表达式。如需使用 *.zip 之类的文件名模式，请选择 Glob。{0}</value></data>
+  <data name="Portable.RuleTooSlow" xml:space="preserve"><value>此规则匹配耗时过长，请使用更简单的规则。</value></data>
+  <data name="Portable.ShimInvalid" xml:space="preserve"><value>Shim“{0}”无效。请写成 name=relative\path.exe，可在末尾加 :gui。</value></data>
 </root>

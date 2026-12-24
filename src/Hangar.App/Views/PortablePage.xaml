@@ -68,6 +68,12 @@
                             Command="{x:Bind ViewModel.ReScoreLastReleaseCommand}" />
                     </Grid>
 
+                    <TextBlock
+                        Text="{x:Bind ViewModel.RuleError, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.HasRuleError, Mode=OneWay}"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        TextWrapping="Wrap" />
+
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
