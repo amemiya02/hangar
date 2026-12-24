@@ -21,16 +21,18 @@ public static class ReparsePointManager
     private const uint FileAttributeDirectory = 0x0010;
     private const uint InvalidFileAttributes = 0xFFFFFFFF;
     private const string NonInterpretedPathPrefix = @"\??\";
+    private const int ErrorFileNotFound = 2;
+    private const int ErrorPathNotFound = 3;
 
     public static bool IsReparsePoint(string path)
     {
-        uint attrs = PInvoke.GetFileAttributes(path);
+        uint attrs = GetAttributes(path);
         return attrs != InvalidFileAttributes && (attrs & FileAttributeReparsePoint) != 0;
     }
 
     public static bool IsDirectory(string path)
     {
-        uint attrs = PInvoke.GetFileAttributes(path);
+        uint attrs = GetAttributes(path);
         return attrs != InvalidFileAttributes && (attrs & FileAttributeDirectory) != 0;
     }
 
@@ -46,6 +48,11 @@ public static class ReparsePointManager
         string fullJunction = Path.GetFullPath(junctionPath).TrimEnd('\\');
         string fullTarget = Path.GetFullPath(targetDirectory).TrimEnd('\\');
 
+        if ((fullJunction + "\\").StartsWith(fullTarget + "\\", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new IOException($"Cannot create junction at '{fullJunction}': its target '{fullTarget}' contains the junction itself.");
+        }
+
         if (!Directory.Exists(fullTarget))
         {
             Directory.CreateDirectory(fullTarget);
@@ -57,7 +64,7 @@ public static class ReparsePointManager
             Directory.CreateDirectory(parent);
         }
 
-        uint existingAttrs = PInvoke.GetFileAttributes(fullJunction);
+        uint existingAttrs = GetAttributes(fullJunction);
         if (existingAttrs == InvalidFileAttributes)
         {
             Directory.CreateDirectory(fullJunction);
@@ -193,7 +200,7 @@ public static class ReparsePointManager
             File.Delete(fullLink);
         }
 
-        BOOL ok = PInvoke.CreateHardLink(fullLink, fullExisting);
+        BOOL ok = PInvoke.CreateHardLink(ToExtendedPath(fullLink), ToExtendedPath(fullExisting));
         if (!ok)
         {
             int err = Marshal.GetLastWin32Error();
@@ -206,7 +213,7 @@ public static class ReparsePointManager
     /// </summary>
     public static unsafe void RemoveReparsePointOnly(string path)
     {
-        uint attrs = PInvoke.GetFileAttributes(path);
+        uint attrs = GetAttributes(path);
         if (attrs == InvalidFileAttributes)
         {
             return;
@@ -242,10 +249,10 @@ public static class ReparsePointManager
                 }
             }
 
-            if (!PInvoke.RemoveDirectory(path))
+            if (!PInvoke.RemoveDirectory(ToExtendedPath(path)))
             {
                 int err = Marshal.GetLastWin32Error();
-                if (err != 2 /* ERROR_FILE_NOT_FOUND */ && err != 3 /* ERROR_PATH_NOT_FOUND */)
+                if (err is not ErrorFileNotFound and not ErrorPathNotFound)
                 {
                     throw new Win32Exception(err, $"RemoveDirectoryW failed after unlinking reparse point '{path}'.");
                 }
@@ -268,7 +275,7 @@ public static class ReparsePointManager
             return;
         }
 
-        uint rootAttrs = PInvoke.GetFileAttributes(rootPath);
+        uint rootAttrs = GetAttributesOrThrow(rootPath);
         if (rootAttrs == InvalidFileAttributes)
         {
             return;
@@ -297,10 +304,10 @@ public static class ReparsePointManager
             if (visited)
             {
                 ClearReadOnlyAttributes(current);
-                if (!PInvoke.RemoveDirectory(current))
+                if (!PInvoke.RemoveDirectory(ToExtendedPath(current)))
                 {
                     int err = Marshal.GetLastWin32Error();
-                    if (err is not 2 and not 3)
+                    if (err is not ErrorFileNotFound and not ErrorPathNotFound)
                     {
                         throw new Win32Exception(err, $"Failed to remove directory '{current}'.");
                     }
@@ -313,7 +320,7 @@ public static class ReparsePointManager
 
             foreach (string entry in Directory.EnumerateFileSystemEntries(current))
             {
-                uint attrs = PInvoke.GetFileAttributes(entry);
+                uint attrs = GetAttributesOrThrow(entry);
                 if (attrs == InvalidFileAttributes)
                 {
                     continue;
@@ -334,6 +341,42 @@ public static class ReparsePointManager
                 }
             }
         }
+    }
+
+    private static uint GetAttributes(string path) => PInvoke.GetFileAttributes(ToExtendedPath(path));
+
+    /// <summary>
+    /// Returns InvalidFileAttributes only when the path does not exist, so that an unreadable entry is never mistaken for a deleted one.
+    /// </summary>
+    private static uint GetAttributesOrThrow(string path)
+    {
+        uint attrs = GetAttributes(path);
+        if (attrs == InvalidFileAttributes)
+        {
+            int err = Marshal.GetLastWin32Error();
+            if (err is not ErrorFileNotFound and not ErrorPathNotFound)
+            {
+                throw new Win32Exception(err, $"Failed to read the attributes of '{path}'.");
+            }
+        }
+
+        return attrs;
+    }
+
+    /// <summary>
+    /// Raw Win32 calls stop at MAX_PATH unless the path is fully qualified and carries the \\?\ prefix (.NET file APIs add it themselves).
+    /// </summary>
+    private static string ToExtendedPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            return path;
+        }
+
+        string fullPath = Path.GetFullPath(path);
+        return fullPath.StartsWith(@"\\", StringComparison.Ordinal)
+            ? @"\\?\UNC\" + fullPath[2..]
+            : @"\\?\" + fullPath;
     }
 
     private static unsafe uint ReadReparseTag(SafeFileHandle handle)
@@ -390,7 +433,7 @@ public static class ReparsePointManager
     {
         uint access = writeAccess ? 0x40000000u | 0x80000000u /* GENERIC_WRITE | GENERIC_READ */ : 0x80000000u;
         SafeFileHandle handle = PInvoke.CreateFile(
-            path,
+            ToExtendedPath(path),
             access,
             FILE_SHARE_MODE.FILE_SHARE_READ | FILE_SHARE_MODE.FILE_SHARE_WRITE | FILE_SHARE_MODE.FILE_SHARE_DELETE,
             null,
