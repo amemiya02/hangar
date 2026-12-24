@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hangar.Core.Discovery;
 using Hangar.Core.Domain;
 using Hangar.Core.Networking;
@@ -128,7 +129,10 @@ public sealed class PortableReleaseProvider(
     }
 
     public async Task<IReadOnlyList<PackageUpdateInfo>> CheckUpdatesAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await CheckUpdatesDetailedAsync(cancellationToken)).Updates;
+
+    public async Task<ProviderUpdateCheck> CheckUpdatesDetailedAsync(CancellationToken cancellationToken = default)
     {
         var installed = await repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken);
         var tracked = installed
@@ -136,6 +140,7 @@ public sealed class PortableReleaseProvider(
                           !string.Equals(pkg.Source, PortableSourceResolver.Direct, StringComparison.OrdinalIgnoreCase))
             .ToList();
         var updates = new PackageUpdateInfo?[tracked.Count];
+        var failures = new ProviderFailure?[tracked.Count];
 
         await Parallel.ForEachAsync(
             Enumerable.Range(0, tracked.Count),
@@ -148,13 +153,19 @@ public sealed class PortableReleaseProvider(
                 {
                     updates[index] = await FindUpdateAsync(tracked[index], timeout.Token);
                 }
-                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
                     // Keep checking remaining repositories if one repo fails, times out or is temporarily unreachable.
+                    string reason = timeout.IsCancellationRequested
+                        ? $"no answer within {UpdateCheckTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s"
+                        : ex.Message;
+                    failures[index] = new ProviderFailure(Kind, $"{tracked[index].RepoUrl}: {reason}", tracked[index].PackageId);
                 }
             });
 
-        return updates.OfType<PackageUpdateInfo>().OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
+        return new ProviderUpdateCheck(
+            updates.OfType<PackageUpdateInfo>().OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase).ToList(),
+            failures.OfType<ProviderFailure>().ToList());
     }
 
     private async Task<PackageUpdateInfo?> FindUpdateAsync(InstalledPackageRecord pkg, CancellationToken cancellationToken)
@@ -185,6 +196,11 @@ public sealed class PortableReleaseProvider(
         string source = PortableSourceResolver.Resolve(repoOrUrl, request.Source);
         string appId = DeriveAppId(request.PackageId, repoOrUrl);
 
+        if (await FindIdentityConflictAsync(request, appId, repoOrUrl, source, cancellationToken) is { } conflict)
+        {
+            return conflict;
+        }
+
         if (source == PortableSourceResolver.Direct)
         {
             return await InstallDirectUrlAsync(request, appId, repoOrUrl, progress, cancellationToken);
@@ -208,7 +224,8 @@ public sealed class PortableReleaseProvider(
                 PackageId: appId,
                 Provider: PackageProviderKind.Portable,
                 Version: release.Version,
-                Message: $"No compatible Windows portable asset found in release {release.TagName} ({release.Assets.Count} assets evaluated).");
+                Message: $"No compatible Windows portable asset found in release {release.TagName} ({release.Assets.Count} assets evaluated).",
+                IsPermanentFailure: true);
         }
 
         progress?.Report(new OperationProgress("select", $"Selected asset '{best.Asset.Name}' (score {best.Score})"));
@@ -265,7 +282,8 @@ public sealed class PortableReleaseProvider(
                     PackageId: appId,
                     Provider: PackageProviderKind.Portable,
                     Version: release.Version,
-                    Message: verify.FailureReason ?? "Supply-chain verification aborted installation.");
+                    Message: verify.FailureReason ?? "Supply-chain verification aborted installation.",
+                    IsPermanentFailure: true);
             }
 
             defenderStatus = verify.DefenderStatus;
@@ -291,38 +309,34 @@ public sealed class PortableReleaseProvider(
             Architecture = request.Architecture,
             Shims = request.Shims,
             PersistPaths = request.PersistPaths,
+            ReplacePersistPaths = request.ReplacePersistPaths,
             Shortcuts = request.Shortcuts,
             DefenderScanStatus = defenderStatus,
-            MotwCleared = motwCleared
+            MotwCleared = motwCleared,
+            ForceCloseLockingProcesses = request.ForceCloseLockingProcesses,
+            DeferSwapIfLocked = request.DeferSwapIfLocked
         }, progress, cancellationToken);
 
         // Post-extraction Authenticode WinVerifyTrust inspection & confirmed MOTW clearing.
         if (deployResult.Succeeded && supplyChainVerifier is not null)
         {
+            // The files are in place: record them even if the caller cancels now. The runtime recorded where it put them.
             string canonicalId = PackageKey.Create(PackageProviderKind.Portable, appId, source);
-            var deployedPkg = await repository.GetInstalledPackageAsync(canonicalId, cancellationToken);
-            string inspectedDir = PortableRuntimeService.IsExternalInPlaceInstall(deployedPkg)
-                ? deployedPkg!.InstallDir!
-                : paths.GetAppVersionDir(appId, release.Version);
+            var deployed = (await repository.GetVersionHistoryAsync(canonicalId, CancellationToken.None))
+                .First(v => v.Version == release.Version);
 
-            var binInfo = supplyChainVerifier.InspectExtractedBinaries(inspectedDir);
-            bool cleared = supplyChainVerifier.ClearMotwIfConfirmed(inspectedDir, request.ConfirmedMotwRemoval);
+            var binInfo = supplyChainVerifier.InspectExtractedBinaries(deployed.InstallPath);
+            bool cleared = supplyChainVerifier.ClearMotwIfConfirmed(deployed.InstallPath, request.ConfirmedMotwRemoval);
 
-            await repository.RecordVersionAsync(new PackageVersionRecord
-            {
-                InstalledPackageId = canonicalId,
-                Version = release.Version,
-                InstallPath = inspectedDir,
-                AssetName = best.Asset.Name,
-                DownloadUrl = best.Asset.DownloadUrl,
-                Sha256 = dl.Sha256Hex,
-                AuthenticodeStatus = binInfo.Status,
-                AuthenticodePublisher = binInfo.PublisherName,
-                DefenderScanStatus = defenderStatus,
-                MotwCleared = cleared || motwCleared,
-                IsActive = !deployResult.DeferredSwap,
-                Retained = true
-            }, markAsActive: !deployResult.DeferredSwap, cancellationToken);
+            await repository.RecordVersionAsync(
+                deployed with
+                {
+                    AuthenticodeStatus = binInfo.Status,
+                    AuthenticodePublisher = binInfo.PublisherName,
+                    MotwCleared = cleared || motwCleared
+                },
+                markAsActive: !deployResult.DeferredSwap,
+                CancellationToken.None);
         }
 
         return deployResult;
@@ -336,9 +350,12 @@ public sealed class PortableReleaseProvider(
         ArgumentNullException.ThrowIfNull(request);
         string sanitizedId = PackageKey.SanitizePortableAppId(request.PackageId);
         var installed = (await repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken))
-            .FirstOrDefault(p =>
+            .Where(p =>
                 string.Equals(p.PackageId, sanitizedId, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(p.PackageId, request.PackageId, StringComparison.OrdinalIgnoreCase));
+                string.Equals(p.PackageId, request.PackageId, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(p => !string.IsNullOrWhiteSpace(p.RepoUrl))
+            .ThenByDescending(p => string.Equals(p.Source, request.Source, StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault();
 
         if (installed is null || string.IsNullOrWhiteSpace(installed.RepoUrl))
         {
@@ -369,7 +386,10 @@ public sealed class PortableReleaseProvider(
             PersistPaths = existingPersist,
             Shortcuts = existingShortcuts,
             RunDefenderScan = request.RunDefenderScan,
-            ConfirmedMotwRemoval = request.ConfirmedMotwRemoval
+            RequireChecksumVerification = request.RequireChecksumVerification,
+            ConfirmedMotwRemoval = request.ConfirmedMotwRemoval,
+            ForceCloseLockingProcesses = request.ForceCloseLockingProcesses,
+            DeferSwapIfLocked = request.DeferSwapIfLocked
         }, progress, cancellationToken);
     }
 
@@ -424,7 +444,7 @@ public sealed class PortableReleaseProvider(
 
             if (!verify.Passed)
             {
-                return new PackageOperationResult(false, appId, PackageProviderKind.Portable, version, verify.FailureReason);
+                return new PackageOperationResult(false, appId, PackageProviderKind.Portable, version, verify.FailureReason, IsPermanentFailure: true);
             }
 
             defenderStatus = verify.DefenderStatus;
@@ -447,9 +467,12 @@ public sealed class PortableReleaseProvider(
             Architecture = request.Architecture,
             Shims = request.Shims,
             PersistPaths = request.PersistPaths,
+            ReplacePersistPaths = request.ReplacePersistPaths,
             Shortcuts = request.Shortcuts,
             DefenderScanStatus = defenderStatus,
-            MotwCleared = motwCleared
+            MotwCleared = motwCleared,
+            ForceCloseLockingProcesses = request.ForceCloseLockingProcesses,
+            DeferSwapIfLocked = request.DeferSwapIfLocked
         }, progress, cancellationToken);
     }
 
@@ -479,6 +502,71 @@ public sealed class PortableReleaseProvider(
         }
 
         return resolved == PortableSourceResolver.GitLab;
+    }
+
+    /// <summary>
+    /// An app id that Hangar derived from a repository must not take over an app installed from another one: they would share
+    /// files, shims and persisted data. An id the user chose may, which is how an app is moved to a fork.
+    /// </summary>
+    private async Task<PackageOperationResult?> FindIdentityConflictAsync(
+        PackageInstallRequest request,
+        string appId,
+        string repoOrUrl,
+        string source,
+        CancellationToken cancellationToken)
+    {
+        string requested = GetRepositoryIdentity(repoOrUrl, source);
+        if (!request.PackageId.Contains('/', StringComparison.Ordinal) || GetRepositoryIdentity(request.PackageId, source) != requested)
+        {
+            return null;
+        }
+
+        var installed = (await repository.GetInstalledPackagesAsync(PackageProviderKind.Portable, cancellationToken))
+            .Where(p => string.Equals(p.PackageId, appId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(p.RepoUrl))
+            .ToList();
+        var conflicting = installed.FirstOrDefault();
+        return conflicting is null || installed.Exists(p => GetRepositoryIdentity(p.RepoUrl!, p.Source) == requested)
+            ? null
+            : new PackageOperationResult(
+                Succeeded: false,
+                PackageId: appId,
+                Provider: PackageProviderKind.Portable,
+                Message: $"'{appId}' is already installed from {conflicting.RepoUrl} ({conflicting.Source}). " +
+                         $"Install this one next to it with `hangar install <another-id> --repo {repoOrUrl}`, " +
+                         $"or replace the installed app with `hangar install {appId} --repo {repoOrUrl}`.",
+                IsPermanentFailure: true);
+    }
+
+    /// <summary>
+    /// The same value for every spelling of a repository. Direct downloads are identified by their host, or by their
+    /// repository on GitHub, because the rest of the URL usually changes with every version.
+    /// </summary>
+    private static string GetRepositoryIdentity(string repoOrUrl, string source)
+    {
+        string normalizedSource = source.Trim().ToLowerInvariant();
+        string address = repoOrUrl.Trim();
+        int scheme = address.IndexOf("://", StringComparison.Ordinal);
+        address = (scheme >= 0 ? address[(scheme + 3)..] : address).Split('?', '#')[0].TrimEnd('/').ToLowerInvariant();
+        address = address.StartsWith("www.", StringComparison.Ordinal) ? address[4..] : address;
+        address = address.Split("/-/")[0];
+
+        string[] segments = address.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (scheme < 0 && segments[0] is not ("github.com" or "gitlab.com"))
+        {
+            segments = [normalizedSource == PortableSourceResolver.GitLab ? "gitlab.com" : "github.com", .. segments];
+        }
+
+        if (segments[0] == "github.com")
+        {
+            segments = segments[..Math.Min(segments.Length, 3)];
+        }
+        else if (normalizedSource == PortableSourceResolver.Direct)
+        {
+            segments = segments[..1];
+        }
+
+        string path = string.Join('/', segments);
+        return $"{normalizedSource}:{(path.EndsWith(".git", StringComparison.Ordinal) ? path[..^4] : path)}";
     }
 
     private static string DeriveAppId(string packageId, string repoOrUrl)
