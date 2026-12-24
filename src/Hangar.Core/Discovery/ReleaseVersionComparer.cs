@@ -11,8 +11,12 @@ public static partial class ReleaseVersionComparer
     [GeneratedRegex(@"^v?(?<core>\d+(?:\.\d+)*)(?<suffix>(?:-|[._]?(?=[a-z])).*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VersionRegex();
 
-    [GeneratedRegex(@"^(?:-|[._]?(?:alpha|beta|preview|pre|rc|dev|[ab]\d))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // "-stable", "-release" and "-final" mark a release; "-release-candidate" does not.
+    [GeneratedRegex(@"^(?:-(?!(?:stable|release|final)(?![._-]?candidate))|[._]?(?:alpha|beta|preview|pre|rc|dev|[ab]\d))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PrereleaseRegex();
+
+    [GeneratedRegex(@"^[._-]?(?:stable|release|final)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ReleaseSuffixRegex();
 
     [GeneratedRegex(@"\d+|[a-z]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex IdentifierRegex();
@@ -66,7 +70,7 @@ public static partial class ReleaseVersionComparer
         }
 
         core = match.Groups["core"].Value.Split('.');
-        suffix = match.Groups["suffix"].Value;
+        suffix = ReleaseSuffixRegex().Replace(match.Groups["suffix"].Value, string.Empty);
 
         // "1234abc" is more likely a commit hash than a version.
         return core.Length > 1 || suffix.Length == 0 || suffix[0] == '-';
