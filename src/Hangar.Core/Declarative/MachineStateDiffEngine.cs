@@ -24,6 +24,9 @@ public sealed record RehydrationAction
     public ScoopManifestPackage? ScoopSpec { get; init; }
     public PortableManifestPackage? PortableSpec { get; init; }
     public DscConfigurationEntry? DscSpec { get; init; }
+
+    /// <summary>The part of the change that carrying out this action leaves undone.</summary>
+    public string? Warning { get; init; }
 }
 
 public sealed record MachineStateSnapshot(
@@ -38,6 +41,9 @@ public sealed record RehydrationPlan(
     IReadOnlyList<InstalledPackageRecord> UnmanagedPackages)
 {
     public bool HasChanges => Actions.Count > 0;
+
+    /// <summary>What the plan deliberately does not do although the manifest asks for it.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
 /// <summary>
@@ -55,6 +61,7 @@ public sealed class MachineStateDiffEngine
 
         var actions = new List<RehydrationAction>();
         var unchanged = new List<string>();
+        var unmatchedSystemIds = new List<string>();
         var matchedActualIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // Index actual state by provider + normalized package ID (and optional source).
@@ -75,6 +82,11 @@ public sealed class MachineStateDiffEngine
             var installed = FindInstalled(actualByComposite, actualByProviderAndId, PackageProviderKind.WinGet, spec.Id, spec.Source);
             if (installed is null)
             {
+                if (IsSystemRegisteredId(spec.Id))
+                {
+                    unmatchedSystemIds.Add(spec.Id);
+                }
+
                 actions.Add(new RehydrationAction
                 {
                     Kind = RehydrationActionKind.Install,
@@ -208,7 +220,10 @@ public sealed class MachineStateDiffEngine
                     CurrentVersion = installed.CurrentVersion,
                     TargetVersion = installed.CurrentVersion,
                     Reason = "Shims, persist paths, shortcuts, or asset match rules drifted from hangar.toml",
-                    PortableSpec = spec
+                    PortableSpec = spec,
+                    Warning = HasPersistDrift(spec, installed, actual)
+                        ? $"The changed persist list of '{spec.Id}' is NOT applied to the installed version; its files stay where they are."
+                        : null
                 });
             }
             else
@@ -228,8 +243,17 @@ public sealed class MachineStateDiffEngine
         if (desired.Settings.PruneUnmanagedPackages)
         {
             // Packages that export cannot declare must not be pruned, or export followed by apply would remove them.
+            // Uninstalling a Scoop app removes it for every bucket, so it is planned once and never for a declared name.
+            var keptScoopNames = desired.Scoop.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var extra in unmanaged.Where(p => !IsSystemRegisteredProgram(p) && !IsLocalOnlyPortable(p)))
             {
+                // An unmatched ARP\ or MSIX\ id may mean any of the listed programs, now shown under its catalog id.
+                if (extra.Provider == PackageProviderKind.WinGet && unmatchedSystemIds.Count > 0 ||
+                    extra.Provider == PackageProviderKind.Scoop && !keptScoopNames.Add(extra.PackageId))
+                {
+                    continue;
+                }
+
                 actions.Add(new RehydrationAction
                 {
                     Kind = RehydrationActionKind.Remove,
@@ -256,7 +280,16 @@ public sealed class MachineStateDiffEngine
             });
         }
 
-        return new RehydrationPlan(actions, unchanged, unmanaged);
+        string pruneNote = desired.Settings.PruneUnmanagedPackages ? " No WinGet package is pruned until then." : string.Empty;
+        return new RehydrationPlan(actions, unchanged, unmanaged)
+        {
+            Warnings =
+            [
+                .. unmatchedSystemIds.Select(id =>
+                    $"'{id}' is not a WinGet catalog id and matches no installed program. Replace it with the id that 'hangar list -p winget' shows.{pruneNote}"),
+                .. actions.Where(a => a.Warning is not null).Select(a => a.Warning!)
+            ]
+        };
     }
 
     public static HangarManifest ExportFromSnapshot(
@@ -357,22 +390,28 @@ public sealed class MachineStateDiffEngine
 
     /// <summary>Entries WinGet lists from Add/Remove Programs or MSIX registrations; no catalog can reinstall them.</summary>
     private static bool IsSystemRegisteredProgram(InstalledPackageRecord pkg) =>
-        pkg.Provider == PackageProviderKind.WinGet &&
-        (pkg.PackageId.StartsWith(@"ARP\", StringComparison.OrdinalIgnoreCase) ||
-         pkg.PackageId.StartsWith(@"MSIX\", StringComparison.OrdinalIgnoreCase));
+        pkg.Provider == PackageProviderKind.WinGet && IsSystemRegisteredId(pkg.PackageId);
+
+    private static bool IsSystemRegisteredId(string wingetId) =>
+        wingetId.StartsWith(@"ARP\", StringComparison.OrdinalIgnoreCase) ||
+        wingetId.StartsWith(@"MSIX\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Keys of the portable rows that hold the files of Scoop apps installed by Hangar ("scoop-{name}" in the same bucket).
+    /// Keys of the portable rows that hold the files of Scoop apps installed by Hangar: "scoop-{name}" without a repository.
+    /// Their source is not compared, because an app can move between buckets.
     /// The Scoop row stands for both, and uninstalling it removes both.
     /// </summary>
-    private static HashSet<string> GetScoopCompanionKeys(MachineStateSnapshot snapshot) =>
-        snapshot.InstalledPackages
+    private static HashSet<string> GetScoopCompanionKeys(MachineStateSnapshot snapshot)
+    {
+        var companionIds = snapshot.InstalledPackages
             .Where(p => p.Provider == PackageProviderKind.Scoop)
-            .Select(p => PackageKey.Create(
-                PackageProviderKind.Portable,
-                PackageKey.SanitizePortableAppId(ScoopCompanionPrefix + p.PackageId),
-                p.Source))
+            .Select(p => PackageKey.SanitizePortableAppId(ScoopCompanionPrefix + p.PackageId))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return snapshot.InstalledPackages
+            .Where(p => IsLocalOnlyPortable(p) && companionIds.Contains(p.PackageId))
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Exports up to v0.1.2 also wrote the companion row as [[portable]] with its own ID as repository, which can never be installed.
@@ -409,10 +448,7 @@ public sealed class MachineStateDiffEngine
             return true;
         }
 
-        var actualPersist = actual.PersistByPackageId.TryGetValue(installed.Id, out var pm) ? pm : [];
-        var desiredPersistSet = desired.Persist.Select(NormalizeRelPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var actualPersistSet = actualPersist.Select(p => NormalizeRelPath(p.RelativePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (!desiredPersistSet.SetEquals(actualPersistSet))
+        if (HasPersistDrift(desired, installed, actual))
         {
             return true;
         }
@@ -426,6 +462,13 @@ public sealed class MachineStateDiffEngine
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         return !desiredShortcutSet.SetEquals(actualShortcutSet);
+    }
+
+    private static bool HasPersistDrift(PortableManifestPackage desired, InstalledPackageRecord installed, MachineStateSnapshot actual)
+    {
+        var actualPersist = actual.PersistByPackageId.TryGetValue(installed.Id, out var pm) ? pm : [];
+        return !desired.Persist.Select(NormalizeRelPath).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            .SetEquals(actualPersist.Select(p => NormalizeRelPath(p.RelativePath)));
     }
 
     private static InstalledPackageRecord? FindInstalled(
