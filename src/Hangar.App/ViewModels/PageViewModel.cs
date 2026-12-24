@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Persistence;
 
@@ -15,6 +16,14 @@ public abstract partial class PageViewModel(PackageOperations operations, AuditL
 
     [ObservableProperty] public partial bool IsBusy { get; private set; }
     [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
+
+
+    /// <summary>What the page could not read, or did not do although it was asked to.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWarning))]
+    public partial string WarningText { get; protected set; } = string.Empty;
+
+    public bool HasWarning => WarningText.Length > 0;
 
     public PackageOperations Operations { get; } = operations;
 
@@ -63,6 +72,12 @@ public abstract partial class PageViewModel(PackageOperations operations, AuditL
         auditLogger.Logger.Error("Hangar app error {Error}", UserInfo().Replace(exception.ToString(), string.Empty));
         return UserInfo().Replace(exception.Message, string.Empty);
     }
+
+    protected static string Describe(IEnumerable<ProviderFailure> failures) => string.Join(
+        Environment.NewLine,
+        failures.Distinct().Select(f => UserInfo().Replace(
+            f.PackageId is null ? $"{f.Provider}: {f.Message}" : $"{f.Provider}, {f.PackageId}: {f.Message}",
+            string.Empty)));
 
     private void Report(string text, Action<string>? report)
     {

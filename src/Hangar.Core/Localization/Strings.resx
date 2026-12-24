@@ -357,4 +357,7 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Portable.RuleInvalid" xml:space="preserve"><value>This is not a valid regular expression. For a file name pattern such as *.zip, select Glob. {0}</value></data>
   <data name="Portable.RuleTooSlow" xml:space="preserve"><value>This rule takes too long to evaluate. Use a simpler one.</value></data>
   <data name="Portable.ShimInvalid" xml:space="preserve"><value>The shim '{0}' is not valid. Write name=relative\path.exe, optionally followed by :gui.</value></data>
+  <data name="Catalog.StatusFoundIncomplete" xml:space="preserve"><value>Found {0} package(s), but not every source could be searched.</value></data>
+  <data name="Installed.StatusLoadedIncomplete" xml:space="preserve"><value>Loaded {0} installed packages, but not every source could be read.</value></data>
+  <data name="Updates.StatusIncomplete" xml:space="preserve"><value>{0} update(s) found, but not everything could be checked.</value></data>
 </root>

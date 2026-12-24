@@ -43,9 +43,12 @@
             Title="{x:Bind Loc.PrivilegeElevatedBannerTitle, Mode=OneWay}"
             Message="{x:Bind Loc.PrivilegeElevatedBannerMessage, Mode=OneWay}" />
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10">
-            <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="18" Height="18" />
-            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <StackPanel Grid.Row="3" Spacing="8">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="18" Height="18" />
+                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <InfoBar IsOpen="True" IsClosable="False" Severity="Warning" Message="{x:Bind ViewModel.WarningText, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasWarning, Mode=OneWay}" />
         </StackPanel>
 
         <ListView Grid.Row="4" ItemsSource="{x:Bind ViewModel.Updates}" SelectionMode="None">

@@ -38,9 +38,7 @@ public sealed partial class InstalledViewModel : PageViewModel
         {
             if (!IsBusy)
             {
-                StatusText = _allItems.Count > 0
-                    ? HangarLocalizer.Format("Installed.StatusLoaded", _allItems.Count)
-                    : HangarLocalizer.Get("Installed.StatusInitial");
+                StatusText = _allItems.Count > 0 ? DescribeList() : HangarLocalizer.Get("Installed.StatusInitial");
             }
         };
     }
@@ -57,12 +55,17 @@ public sealed partial class InstalledViewModel : PageViewModel
     {
         StatusText = HangarLocalizer.Get("Installed.StatusLoading");
         await ReloadAsync();
-        StatusText = HangarLocalizer.Format("Installed.StatusLoaded", _allItems.Count);
+        StatusText = DescribeList();
     });
+
+    private string DescribeList() =>
+        HangarLocalizer.Format(HasWarning ? "Installed.StatusLoadedIncomplete" : "Installed.StatusLoaded", _allItems.Count);
 
     private async Task ReloadAsync()
     {
-        _allItems = [.. await _orchestrator.GetAllInstalledAsync()];
+        var installed = await _orchestrator.GetAllInstalledDetailedAsync();
+        _allItems = [.. installed.Items];
+        WarningText = Describe(installed.Failures);
         ApplyFilter();
         await LoadVersionHistoryAsync(SelectedPackage);
     }

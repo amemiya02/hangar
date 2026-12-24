@@ -357,4 +357,7 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Portable.RuleInvalid" xml:space="preserve"><value>这不是有效的正则表达式。如需使用 *.zip 之类的文件名模式，请选择 Glob。{0}</value></data>
   <data name="Portable.RuleTooSlow" xml:space="preserve"><value>此规则匹配耗时过长，请使用更简单的规则。</value></data>
   <data name="Portable.ShimInvalid" xml:space="preserve"><value>Shim“{0}”无效。请写成 name=relative\path.exe，可在末尾加 :gui。</value></data>
+  <data name="Catalog.StatusFoundIncomplete" xml:space="preserve"><value>找到 {0} 个软件包，但有来源未能搜索。</value></data>
+  <data name="Installed.StatusLoadedIncomplete" xml:space="preserve"><value>已加载 {0} 个已安装软件包，但有来源未能读取。</value></data>
+  <data name="Updates.StatusIncomplete" xml:space="preserve"><value>发现 {0} 个更新，但有项目未能检查。</value></data>
 </root>

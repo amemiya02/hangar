@@ -58,6 +58,7 @@ public sealed partial class CatalogViewModel : PageViewModel
         }
 
         StatusText = HangarLocalizer.Format("Catalog.StatusSearching", SearchQuery);
+        WarningText = string.Empty;
         PackageProviderKind? filter = SelectedProviderFilter?.Value switch
         {
             "WinGet" => PackageProviderKind.WinGet,
@@ -66,13 +67,13 @@ public sealed partial class CatalogViewModel : PageViewModel
             _ => null
         };
 
-        var searchTask = _orchestrator.SearchAllAsync(SearchQuery, filter, 20);
-        var installedTask = _orchestrator.GetAllInstalledAsync(filter);
+        var searchTask = _orchestrator.SearchAllDetailedAsync(SearchQuery, filter, 20);
+        var installedTask = _orchestrator.GetAllInstalledDetailedAsync(filter);
         await Task.WhenAll(searchTask, installedTask);
 
         var enriched = PackageOrchestrator.EnrichSearchResultsWithInstalledState(
-            searchTask.Result,
-            installedTask.Result);
+            searchTask.Result.Items,
+            installedTask.Result.Items);
 
         Results.Clear();
         foreach (var item in enriched)
@@ -80,7 +81,10 @@ public sealed partial class CatalogViewModel : PageViewModel
             Results.Add(item);
         }
 
-        StatusText = HangarLocalizer.Format("Catalog.StatusFound", Results.Count);
+        WarningText = Describe(searchTask.Result.Failures.Concat(installedTask.Result.Failures));
+        StatusText = HangarLocalizer.Format(
+            searchTask.Result.Failures.Count > 0 ? "Catalog.StatusFoundIncomplete" : "Catalog.StatusFound",
+            Results.Count);
     });
 
     [RelayCommand]

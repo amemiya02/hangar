@@ -37,27 +37,43 @@ public sealed partial class UpdatesViewModel : PageViewModel
         {
             if (!IsBusy)
             {
-                StatusText = Updates.Count > 0
-                    ? HangarLocalizer.Format("Updates.StatusFound", Updates.Count)
-                    : HangarLocalizer.Get("Updates.StatusInitial");
+                StatusText = Updates.Count > 0 ? DescribeList() : HangarLocalizer.Get("Updates.StatusInitial");
             }
         };
     }
+
+    /// <summary>Takes over the result of a check made in the background, unless the list is in use.</summary>
+    public void ApplyDiscoveredUpdates(ProviderResults<PackageUpdateInfo> found)
+    {
+        if (!IsBusy && Operations.IsIdle)
+        {
+            Show(found);
+        }
+    }
+
+    private void Show(ProviderResults<PackageUpdateInfo> found)
+    {
+        Updates.Clear();
+        foreach (var u in found.Items)
+        {
+            Updates.Add(u);
+        }
+
+        WarningText = Describe(found.Failures);
+        StatusText = DescribeList();
+    }
+
+    private string DescribeList() => HasWarning
+        ? HangarLocalizer.Format("Updates.StatusIncomplete", Updates.Count)
+        : Updates.Count == 0
+            ? HangarLocalizer.Get("Updates.StatusUpToDate")
+            : HangarLocalizer.Format("Updates.StatusFound", Updates.Count);
 
     [RelayCommand]
     private Task CheckUpdatesAsync() => RunAsync("Updates.StatusCheckFailed", async () =>
     {
         StatusText = HangarLocalizer.Get("Updates.StatusChecking");
-        var items = await _orchestrator.CheckAllUpdatesAsync();
-        Updates.Clear();
-        foreach (var u in items)
-        {
-            Updates.Add(u);
-        }
-
-        StatusText = Updates.Count == 0
-            ? HangarLocalizer.Get("Updates.StatusUpToDate")
-            : HangarLocalizer.Format("Updates.StatusFound", Updates.Count);
+        Show(await _orchestrator.CheckAllUpdatesDetailedAsync());
     });
 
     [RelayCommand]
