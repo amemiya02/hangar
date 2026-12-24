@@ -161,6 +161,27 @@ public sealed class PackageOrchestrator
         return enriched;
     }
 
+    /// <summary>
+    /// An adopted portable app is updated inside the user's own folder, so its recorded versions have that folder as install path.
+    /// </summary>
+    public static bool IsAdopted(InstalledPackageRecord package, IReadOnlyList<PackageVersionRecord> history)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(history);
+        if (package.Provider != PackageProviderKind.Portable || string.IsNullOrWhiteSpace(package.InstallDir))
+        {
+            return false;
+        }
+
+        var recorded = history.FirstOrDefault(v => v.IsActive) ?? (history.Count > 0 ? history[0] : null);
+        return recorded is null
+            ? Runtime.PortableRuntimeService.IsExternalInPlaceInstall(package)
+            : string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(recorded.InstallPath)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(package.InstallDir)),
+                StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task<IReadOnlyList<InstalledPackageRecord>> GetAllInstalledAsync(
         PackageProviderKind? providerFilter = null,
         CancellationToken cancellationToken = default) =>

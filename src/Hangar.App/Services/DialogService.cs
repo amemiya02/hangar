@@ -71,6 +71,26 @@ public sealed class DialogService : IDialogService, IDisposable
         return await ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
+    public async Task<bool> ConfirmUninstallAsync(string packageName, string consequence)
+    {
+        if (XamlRoot is null)
+        {
+            return false;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = HangarLocalizer.Format("Dialog.UninstallTitle", packageName),
+            Content = consequence,
+            PrimaryButtonText = HangarLocalizer.Get("Common.Uninstall"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
+    }
+
     public async Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount)
     {
         if (XamlRoot is null)

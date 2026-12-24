@@ -14,6 +14,7 @@ public sealed partial class InstalledViewModel : PageViewModel
     private readonly PackageOrchestrator _orchestrator;
     private readonly HangarRepository _repository;
     private readonly PortableRuntimeService _portableRuntime;
+    private readonly IDialogService _dialogService;
     private List<InstalledPackageRecord> _allItems = [];
 
     [ObservableProperty] public partial string FilterText { get; set; } = string.Empty;
@@ -26,6 +27,7 @@ public sealed partial class InstalledViewModel : PageViewModel
         PackageOrchestrator orchestrator,
         HangarRepository repository,
         PortableRuntimeService portableRuntime,
+        IDialogService dialogService,
         PackageOperations operations,
         AuditLogger auditLogger)
         : base(operations, auditLogger)
@@ -33,6 +35,7 @@ public sealed partial class InstalledViewModel : PageViewModel
         _orchestrator = orchestrator;
         _repository = repository;
         _portableRuntime = portableRuntime;
+        _dialogService = dialogService;
         StatusText = HangarLocalizer.Get("Installed.StatusInitial");
         HangarLocalizer.LanguageChanged += () =>
         {
@@ -73,6 +76,11 @@ public sealed partial class InstalledViewModel : PageViewModel
     [RelayCommand]
     private Task UninstallAsync(InstalledPackageRecord pkg) => RunOperationAsync("Installed.StatusUninstallFailed", async () =>
     {
+        if (!await _dialogService.ConfirmUninstallAsync(pkg.DisplayName, await DescribeUninstallAsync(pkg)))
+        {
+            return;
+        }
+
         StatusText = HangarLocalizer.Format("Installed.StatusUninstalling", pkg.DisplayName);
         var res = await _orchestrator.UninstallAsync(pkg.Provider, new PackageUninstallRequest
         {
@@ -86,6 +94,24 @@ public sealed partial class InstalledViewModel : PageViewModel
             await ReloadAsync();
         }
     });
+
+    private async Task<string> DescribeUninstallAsync(InstalledPackageRecord pkg)
+    {
+        if (pkg.Provider == PackageProviderKind.WinGet)
+        {
+            return HangarLocalizer.Get("Dialog.UninstallWinGet");
+        }
+
+        if (pkg.Provider == PackageProviderKind.Scoop)
+        {
+            return HangarLocalizer.Format("Dialog.UninstallScoop", pkg.PackageId);
+        }
+
+        var history = await _repository.GetVersionHistoryAsync(pkg.Id);
+        return PackageOrchestrator.IsAdopted(pkg, history)
+            ? HangarLocalizer.Format("Dialog.UninstallAdopted", pkg.InstallDir!)
+            : HangarLocalizer.Format("Dialog.UninstallPortable", history.Count(v => v.Retained));
+    }
 
     [RelayCommand]
     private async Task RollbackVersionAsync(PackageVersionRecord version)

@@ -122,12 +122,19 @@ public sealed class FakeDialogs : IDialogService
     public bool Answer { get; set; }
     public BatchElevationChoice ElevationChoice { get; set; } = BatchElevationChoice.ContinueStandard;
     public List<string> Asked { get; } = [];
+    public string LastDetails { get; private set; } = string.Empty;
 
     public Task<bool> ConfirmMotwRemovalAsync(string packageName, string? sourceDescription = null) => Ask("install", packageName);
 
     public Task<bool> ConfirmCloseLockingProcessesAsync(string appName, IReadOnlyList<string> processes) => Ask("close", appName);
 
     public Task<bool> ConfirmInteractiveWinGetRetryAsync(string packageName, string errorDetails) => Ask("retry", packageName);
+
+    public Task<bool> ConfirmUninstallAsync(string packageName, string consequence)
+    {
+        LastDetails = consequence;
+        return Ask("uninstall", packageName);
+    }
 
     public Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount)
     {

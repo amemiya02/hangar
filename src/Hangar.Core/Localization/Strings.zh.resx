@@ -360,4 +360,9 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Catalog.StatusFoundIncomplete" xml:space="preserve"><value>找到 {0} 个软件包，但有来源未能搜索。</value></data>
   <data name="Installed.StatusLoadedIncomplete" xml:space="preserve"><value>已加载 {0} 个已安装软件包，但有来源未能读取。</value></data>
   <data name="Updates.StatusIncomplete" xml:space="preserve"><value>发现 {0} 个更新，但有项目未能检查。</value></data>
+  <data name="Dialog.UninstallTitle" xml:space="preserve"><value>卸载“{0}”？</value></data>
+  <data name="Dialog.UninstallWinGet" xml:space="preserve"><value>此操作会从 Windows 中移除该程序。其卸载程序将静默运行，Hangar 无法撤销。</value></data>
+  <data name="Dialog.UninstallScoop" xml:space="preserve"><value>Hangar 只移除由 Hangar 安装的 Scoop 应用，并保留其数据。由 Scoop 安装的应用不受影响，请使用 `scoop uninstall {0}` 移除。</value></data>
+  <data name="Dialog.UninstallPortable" xml:space="preserve"><value>将删除保留的全部 {0} 个版本，之后无法回退到旧版本。持久化数据（persist）会保留。</value></data>
+  <data name="Dialog.UninstallAdopted" xml:space="preserve"><value>文件夹 {0} 保持不变。Hangar 将停止跟踪它，并移除由 Hangar 创建的 Shim 和快捷方式。</value></data>
 </root>

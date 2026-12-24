@@ -14,6 +14,8 @@ public interface IDialogService
 
     Task<bool> ConfirmCloseLockingProcessesAsync(string appName, IReadOnlyList<string> processes);
 
+    Task<bool> ConfirmUninstallAsync(string packageName, string consequence);
+
     Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount);
 
     Task<bool> ConfirmInteractiveWinGetRetryAsync(string packageName, string errorDetails);

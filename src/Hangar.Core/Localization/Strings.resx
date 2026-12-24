@@ -360,4 +360,9 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Catalog.StatusFoundIncomplete" xml:space="preserve"><value>Found {0} package(s), but not every source could be searched.</value></data>
   <data name="Installed.StatusLoadedIncomplete" xml:space="preserve"><value>Loaded {0} installed packages, but not every source could be read.</value></data>
   <data name="Updates.StatusIncomplete" xml:space="preserve"><value>{0} update(s) found, but not everything could be checked.</value></data>
+  <data name="Dialog.UninstallTitle" xml:space="preserve"><value>Uninstall '{0}'?</value></data>
+  <data name="Dialog.UninstallWinGet" xml:space="preserve"><value>This removes the program from Windows. Its uninstaller runs silently, and Hangar cannot undo it.</value></data>
+  <data name="Dialog.UninstallScoop" xml:space="preserve"><value>Hangar removes a Scoop app only if Hangar installed it; its saved data is kept. An app that Scoop installed stays. Remove that one with `scoop uninstall {0}`.</value></data>
+  <data name="Dialog.UninstallPortable" xml:space="preserve"><value>All {0} kept version(s) are deleted, so you cannot go back to an older one. Saved data (persist) is kept.</value></data>
+  <data name="Dialog.UninstallAdopted" xml:space="preserve"><value>The folder {0} stays as it is. Hangar stops tracking it and removes the shims and shortcuts that it created.</value></data>
 </root>
