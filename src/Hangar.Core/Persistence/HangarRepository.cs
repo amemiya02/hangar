@@ -403,6 +403,15 @@ public sealed class HangarRepository(HangarDatabase database)
         await tx.CommitAsync(cancellationToken);
     }
 
+    public async Task DeleteShortcutAsync(string shortcutPath, CancellationToken cancellationToken = default)
+    {
+        await using var conn = await database.OpenConnectionAsync(cancellationToken);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM shortcut_registry WHERE shortcut_path = $path;";
+        cmd.Parameters.AddWithValue("$path", shortcutPath);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task UpsertShortcutAsync(ShortcutRegistrationRecord shortcut, CancellationToken cancellationToken = default)
     {
         await using var conn = await database.OpenConnectionAsync(cancellationToken);
