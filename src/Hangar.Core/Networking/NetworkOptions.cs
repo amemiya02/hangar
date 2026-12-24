@@ -44,6 +44,13 @@ public sealed record NetworkOptions
             return originalUrl;
         }
 
+        // The mirror itself may be on one of the mirrored hosts, so never add the prefix twice.
+        string prefix = MirrorPrefix.Trim();
+        if (originalUrl.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return originalUrl;
+        }
+
         if (!Uri.TryCreate(originalUrl, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https") ||
             !MirroredHosts.Any(host => IsHostOrSubdomain(uri.Host, host)))
@@ -51,7 +58,6 @@ public sealed record NetworkOptions
             return originalUrl;
         }
 
-        string prefix = MirrorPrefix.Trim();
         if (!prefix.EndsWith('/'))
         {
             prefix += "/";

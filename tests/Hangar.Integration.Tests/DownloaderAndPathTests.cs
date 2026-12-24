@@ -61,6 +61,25 @@ public sealed class DownloaderAndPathTests : IDisposable
         Assert.Equal(mirrored ? "https://gh.mirror.local/" + url : url, opts.ApplyMirror(url));
     }
 
+    [Theory]
+    [InlineData("https://gitlab.com/mirror/", "https://gitlab.com/mirror/")]
+    [InlineData(" https://gitlab.com/mirror ", "https://gitlab.com/mirror/")]
+    [InlineData("https://raw.githubusercontent.com/mirror/", "https://raw.githubusercontent.com/mirror/")]
+    [InlineData("https://GitHub.com/mirror/", "https://GitHub.com/mirror/")]
+    [InlineData("https://gh.mirror.local/", "https://gh.mirror.local/")]
+    public void AlreadyMirroredUrlsAreNotMirroredAgain(string mirrorPrefix, string expectedPrefix)
+    {
+        const string url = "https://github.com/org/repo/releases/download/v1/app.zip";
+        var opts = new NetworkOptions { MirrorPrefix = mirrorPrefix };
+
+        string mirrored = opts.ApplyMirror(url);
+
+        Assert.Equal(expectedPrefix + url, mirrored);
+        Assert.Equal(mirrored, opts.ApplyMirror(mirrored));
+        string lowerCase = mirrored.ToLowerInvariant();
+        Assert.Equal(lowerCase, opts.ApplyMirror(lowerCase));
+    }
+
     [Fact]
     public void UserPathManagerEditsTokensIdempotentlyWithoutExpandingExistingVariables()
     {
