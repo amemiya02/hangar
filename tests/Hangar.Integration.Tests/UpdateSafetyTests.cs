@@ -195,6 +195,31 @@ public sealed class UpdateSafetyTests : IDisposable
         Assert.DoesNotContain("--lang", cli);
     }
 
+    // ---- Staging cleanup ----
+
+    [Fact]
+    public async Task CleanupDeletesOnlyFinishedStagingDirectories()
+    {
+        var paths = new HangarPaths(Path.Combine(_tempRoot, "data"));
+        string stagingRoot = Path.Combine(paths.CacheDirectory, "self-update");
+        foreach (string name in new[] { "0.1.0", "0.1.2-rc.1", "0.1.2", "0.2.0", "notes" })
+        {
+            CreateFiles(Path.Combine(stagingRoot, name), ("hangar.exe", name));
+        }
+
+        StartIdleProcess(Path.Combine(stagingRoot, "0.1.1", "hangar.exe"));
+        await CreateHangarRootAsync("data");
+        using var http = HangarHttpClientFactory.CreateClient(customHandler: new DelegateHandler(_ => Text(string.Empty)));
+        using var audit = CreateAuditLogger(paths);
+        var service = CreateService(paths, audit, http, []);
+
+        int deleted = service.DeleteFinishedStagingDirectories(currentVersionOverride: "0.1.2");
+
+        Assert.Equal(3, deleted);
+        Assert.Equal(["0.1.1", "0.2.0", "notes"], Directory.GetDirectories(stagingRoot).Select(Path.GetFileName).Order());
+        Assert.True(File.Exists(Path.Combine(stagingRoot, "0.1.1", "hangar.exe")));
+    }
+
     // ---- Helpers ----
 
     private sealed record PrepareRun(SelfUpdatePrepareResult? Result, Exception? Exception, string StagingDirectory, IReadOnlyList<AuditLogRecord> Audit);

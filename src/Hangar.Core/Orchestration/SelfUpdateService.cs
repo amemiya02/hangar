@@ -286,6 +286,62 @@ public sealed class SelfUpdateService(
     }
 
     /// <summary>
+    /// Deletes staged releases up to the current version. A worker cannot delete the directory it runs from,
+    /// so this belongs at the next start; directories with a running executable are left for a later call.
+    /// </summary>
+    public int DeleteFinishedStagingDirectories(string? currentVersionOverride = null)
+    {
+        if (!Directory.Exists(StagingParentDirectory))
+        {
+            return 0;
+        }
+
+        string current = currentVersionOverride ?? GetCurrentVersion();
+        int deleted = 0;
+        foreach (string directory in Directory.GetDirectories(StagingParentDirectory))
+        {
+            string version = Path.GetFileName(directory);
+            if (!Version.TryParse(version.Split('-')[0], out _) || CompareSemVer(version, current) > 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (!ContainsRunningExecutable(directory))
+                {
+                    ReparsePointManager.SafeDeleteDirectory(directory);
+                    deleted++;
+                }
+            }
+            catch
+            {
+                // Best-effort staging cleanup; retried at the next start
+            }
+        }
+
+        return deleted;
+    }
+
+    private static bool ContainsRunningExecutable(string directory)
+    {
+        foreach (string executable in Directory.EnumerateFiles(directory, "*.exe"))
+        {
+            try
+            {
+                // Windows refuses write access to the image of a running process.
+                using var _ = new FileStream(executable, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Executed by the detached `hangar self-update-apply` worker process:
     /// waits for the old Hangar process to exit, replaces the installed files with the staged ones (all or nothing),
     /// records the outcome, relaunches Hangar when requested and cleans up staging.
