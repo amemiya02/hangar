@@ -84,6 +84,7 @@
 - **Windows Restart Manager 占用检测：** 切换 `current` 联接点前自动调用 `RmStartSession` / `RmRegisterResources` / `RmGetList` 探测锁定进程，支持优雅关闭或延迟切换。
 - **重解析点安全删除不变量：** 升级与卸载时严格检测 `FILE_ATTRIBUTE_REPARSE_POINT`，仅解除联接点本身（`FSCTL_DELETE_REPARSE_POINT`），**绝不递归删除** `persist\<app-id>\` 中的用户数据。
 - **确定性单根目录剥离解压：** 支持 `.zip`、`.7z`（原生 `7z.dll` COM 绑定 + `SharpCompress` 自动回退）、`.tar.gz`、`.tar.xz` 与独立 `.exe`，解压前自动剥离单顶层版本目录并拦截 Zip-Slip / ADS 路径穿越攻击。
+- **已纳管目录的原地升级：** 已纳管的应用始终留在原目录。新版本会替换程序文件，仅您自己拥有的文件会一并保留（额外的程序和库除外）；用 `--persist` 声明的路径始终保留您的版本。如果有内容未能带入（例如您修改过、而新版本也自带的配置文件），旧目录会以 `<目录>.__hangar_kept-<时间戳>` 保留在应用旁边，并在结果消息中注明。确认不再需要后可自行删除。
 - **永不失效的开始菜单快捷方式：** 通过原生 Win32 `IShellLinkW` COM 接口创建，始终指向 `current\<exe>`。
 
 ### 3. 超轻量原生 C++23 Shim 启动器（8.5–10 KB）
@@ -97,12 +98,17 @@
 - **Authenticode 数字签名审查：** 调用原生 Win32 `WinVerifyTrust` + `WTHelper*` + `CertGetNameStringW` 检查已解压 `.exe`/`.dll` 的签名信任状态与发布者证书。
 - **可选本地 Windows Defender 扫描：** 支持按需调用 `MpCmdRun.exe -Scan -ScanType 3 -File <path> -DisableRemediation`。
 - **Mark of the Web (MOTW) 合规策略：** 仅在所有校验通过**且**用户明确确认安装后，才移除 `Zone.Identifier` 备用数据流（ADS）。
-- **凭据安全：** 可选 GitHub / GitLab 个人访问令牌仅存储于 **Windows 凭据管理器**（`CredWriteW` / `CredReadW` / `CredDeleteW`），绝不明文落盘。
+- **凭据安全：** 可选 GitHub / GitLab 个人访问令牌仅存储于 **Windows 凭据管理器**（`CredWriteW` / `CredReadW` / `CredDeleteW`），绝不明文落盘。令牌按主机分别存储：`github`、`gitlab`（仅限 gitlab.com）或自托管 GitLab 的主机名。省略 `--value` 时，令牌从管道读取或在不回显的提示处输入，不会留在终端历史记录中：
+  ```powershell
+  hangar token set gitlab.example.com                              # 不回显的提示
+  Get-Content token.txt | hangar token set gitlab.example.com      # 管道输入
+  hangar inspect-release https://gitlab.example.com/group/app --source gitlab
+  ```
 
-### 5. 自动重启更新、按需单次 UAC 提权与双语 i18n
-- **安全自动更新：** 自动检查 `amemiya02/hangar` GitHub Releases（复用 ETag `304` 缓存），自动下载并强制验证 `SHA256SUMS`，提取至隔离暂存区后启动独立原生更新进程（`hangar self-update-apply`），等待主程序安全退出、带重试回退替换程序文件，随后**自动重新启动 Hangar**。
+### 5. 经校验的自身更新、按需单次 UAC 提权与双语 i18n
+- **安全自动更新：** 自动检查 `amemiya02/hangar` GitHub Releases（复用 ETag `304` 缓存），如果压缩包与 `SHA256SUMS` 和 Release API 提供的摘要都不匹配，则拒绝安装。独立更新进程（`hangar self-update-apply`）会等待正在运行的 Hangar 退出，再替换程序文件；如有文件无法替换，则恢复原有文件。最终结果记录在审计日志中。桌面应用更新后会自动重启；`hangar self-update` 不会启动任何程序，除非指定 `--relaunch <exe>`。
 - **按需单次 UAC 提权（启动零弹窗）：** 默认以标准用户权限运行，日常搜索、管理便携应用与 Scoop、拖放文件与开机自启均零干扰；当批量更新 WinGet 系统级软件时（或点击标题栏 / 更新页 / 系统托盘的 **「以管理员重启」**），仅需确认一次 UAC，重启后保留原用户数据目录（`--root`）与当前页面并自动继续完成整批更新，避免反复弹 UAC。
-- **内置简体中文与英文国际化（i18n）：** 默认自动跟随 Windows 系统语言，支持在**设置 → 界面语言 / Language** 中无需重启即时切换，并持久化保存至 SQLite（命令行支持 `hangar lang auto|en-US|zh-CN` 或 `--lang` 临时覆写）。
+- **内置简体中文与英文国际化（i18n）：** 默认跟随您的 Windows 显示语言，支持在**设置 → 界面语言 / Language** 中无需重启即时切换，并持久化保存至 SQLite（命令行支持 `hangar lang auto|en-US|zh-CN` 或 `--lang` 临时覆写）。
 
 ---
 
@@ -129,7 +135,10 @@ hangar install BurntSushi/ripgrep --provider portable --shim rg=rg.exe --persist
 # 毫秒级回滚至历史版本
 hangar rollback ripgrep 14.1.0
 
-# 检查 Hangar 自身更新并自动重启应用更新
+# 升级所有有更新的软件包（已固定的除外）
+hangar upgrade --all
+
+# 校验并暂存新版 Hangar，在本命令退出后完成替换
 hangar self-update
 ```
 
@@ -185,6 +194,14 @@ hangar diff hangar.toml
 hangar apply hangar.toml --confirm-motw
 ```
 
+使用须知：
+- **导出到已有文件**时，会保留其中的 `[settings]` 与 `[[dsc]]`，并将旧文件另存为 `.bak`。注释和 `override_args` 不会保留。
+- **导出不包含** WinGet 仅从“添加/删除程序”或 MSIX 注册信息得知的程序（`ARP\...`、`MSIX\...`），以及没有已知仓库或 URL 的便携应用。`prune_unmanaged_packages = true` 也绝不会移除它们。
+- **清理（prune）**会卸载清单中未声明的所有其他软件包，包括并非通过 Hangar 安装的 WinGet 目录软件。请先运行 `hangar diff`。
+- **重建是幂等的，但有一个例外：**已安装应用的 `persist` 列表变更不会应用到已安装的版本。`apply` 会明确提示，`diff` 也会持续列出。
+- **某个来源无法读取**且结果依赖它时，`export`、`diff` 与 `apply` 会中止。使用 `--db-only` 时仅依据 Hangar 自身的数据库。
+- **固定的 `version`** 如果未能由来源提供，视为失败。
+
 ---
 
 ## CLI 命令一览
@@ -193,24 +210,27 @@ hangar apply hangar.toml --confirm-motw
 | --- | --- |
 | `hangar search <query> [-p winget\|scoop\|portable]` | 跨 WinGet COM、Scoop 仓库与 GitHub 统一搜索 |
 | `hangar list [-p ...] [--json]` | 列出所有来源的已安装软件包 |
-| `hangar updates [-p ...] [--json]` | 检查所有来源的可用更新（GitHub/GitLab 走 ETag 304 缓存） |
-| `hangar install <id> [选项]` | 安装 WinGet、Scoop 或便携软件包 |
-| `hangar upgrade <id> [--force-close]` | 原子升级并集成 Restart Manager 进程占用处理 |
-| `hangar rollback <app-id> <version>` | 通过 NTFS 联接点毫秒级回滚到保留版本 |
+| `hangar updates [-p ...] [--json] [--sync-buckets]` | 检查所有来源的可用更新（GitHub/GitLab 走 ETag 304 缓存）；可先对 Scoop 仓库执行 `git pull` |
+| `hangar install <id> [选项]` | 安装 WinGet、Scoop 或便携软件包（WinGet 可用 `--scope user\|machine`） |
+| `hangar upgrade <id> [--force-close] [--require-checksum] [--defender]` | 原子升级并集成 Restart Manager 进程占用处理 |
+| `hangar upgrade --all [-p ...]` | 依次升级所有有更新的软件包；任何一个未完成时退出码为 1 |
+| `hangar rollback <app-id> <version> [--force-close]` | 通过 NTFS 联接点毫秒级回滚到保留版本 |
 | `hangar uninstall <id> [--purge-persist]` | 重解析点安全卸载（默认保留 `persist\` 用户数据） |
 | `hangar export [-o hangar.toml]` | 导出本机软件状态为确定性 TOML 清单 |
 | `hangar diff <hangar.toml>` | 计算 `期望 − 实际` 变更计划而不执行修改 |
 | `hangar apply <hangar.toml>` | 带并发上限、重试与可选 DSC 委派的幂等状态重建 |
-| `hangar inspect-release <repo> [--match ...]` | 查看 Release 启发式资产评分并测试正则 / Glob 规则 |
+| `hangar inspect-release <repo> [--match ...] [--source github\|gitlab]` | 查看 Release 启发式资产评分并测试正则 / Glob 规则 |
 | `hangar scan [目录]` | 扫描本机已有绿色软件目录（例如 `E:\Tools`）并自动识别 `.exe` 与版本号 |
-| `hangar adopt <目录> [--repo <owner/repo>]` | 非破坏式纳管已有便携软件并绑定 GitHub/GitLab 仓库，支持安全原子原地升级 |
+| `hangar adopt <目录> [--repo <owner/repo>] [--source ...] [--persist ...]` | 非破坏式纳管已有便携软件并绑定 GitHub/GitLab 仓库，支持安全原子原地升级 |
 | `hangar portable-dir [目录\|--reset]` | 查看、设置或重置便携应用默认安装目录 |
 | `hangar verify <file> [--sha256 ...] [--defender]` | 独立执行 SHA-256、`WinVerifyTrust`、MOTW 与 Defender 审查 |
-| `hangar token set\|status\|delete <provider>` | 在 Windows 凭据管理器中管理 GitHub/GitLab 访问令牌 |
+| `hangar token set\|status\|delete <provider>` | 在 Windows 凭据管理器中管理 GitHub/GitLab 访问令牌（`<provider>` 可为 GitLab 主机名） |
 | `hangar path ensure\|remove` | Token 级安全维护用户环境变量 PATH |
 | `hangar lang [auto\|en-US\|zh-CN]` | 查看或持久化界面显示语言（自动 / 英文 / 简体中文） |
-| `hangar self-update [--check]` | 检查并自动下载校验、重启更新 Hangar 本体 |
-| `hangar doctor` | 诊断 SQLite WAL、WinGet COM、7z.dll 与 Defender 状态 |
+| `hangar self-update [--check]` | 检查 Hangar 新版本，校验后在命令退出时完成替换 |
+| `hangar doctor` | 诊断 SQLite WAL、WinGet COM、7z.dll、Defender 状态以及 Shims 的 `PATH` 条目 |
+
+错误以一行文字输出到 stderr，退出码为 1。设置 `HANGAR_DEBUG=1` 可查看完整异常。
 
 ---
 
