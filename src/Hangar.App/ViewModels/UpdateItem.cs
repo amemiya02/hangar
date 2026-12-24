@@ -16,4 +16,7 @@ public sealed partial class UpdateItem(PackageUpdateInfo info) : ObservableObjec
     public bool HasNote => Note.Length > 0;
 
     public bool HasFailed { get; set; }
+
+    /// <summary>A screen reader reads this for the row.</summary>
+    public override string ToString() => Info.DisplayName;
 }
