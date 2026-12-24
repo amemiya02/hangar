@@ -6,13 +6,16 @@ namespace Hangar.Core.Runtime;
 /// Direct native COM bindings to 7z.dll (CreateObject / IInArchive / IInStream / IArchiveExtractCallback)
 /// for high-performance extraction of .7z, .tar.xz, .xz, and .zip archives without spawning external CLIs.
 /// </summary>
-public sealed class SevenZipNativeBindings : IDisposable
+public sealed unsafe class SevenZipNativeBindings : IDisposable
 {
     private static readonly Guid ClsidCFormat7z = new("23170f69-40c1-278a-1000-000110070000");
     private static readonly Guid ClsidCFormatZip = new("23170f69-40c1-278a-1000-000110010000");
     private static readonly Guid ClsidCFormatGZip = new("23170f69-40c1-278a-1000-000110ef0000");
     private static readonly Guid ClsidCFormatXz = new("23170f69-40c1-278a-1000-0001100c0000");
     private static readonly Guid ClsidCFormatTar = new("23170f69-40c1-278a-1000-000110ee0000");
+
+    private const int HrOk = 0;
+    private const int HrAbort = unchecked((int)0x80004004);
 
     private const uint KpidPath = 3;
     private const uint KpidIsDir = 6;
@@ -103,13 +106,7 @@ public sealed class SevenZipNativeBindings : IDisposable
         try
         {
             using var fileStream = File.OpenRead(archivePath);
-            var inStream = new ManagedInStream(fileStream);
-            ulong maxCheck = 128 * 1024;
-            int hr = archive.Open(inStream, ref maxCheck, null);
-            if (hr != 0)
-            {
-                Marshal.ThrowExceptionForHR(hr);
-            }
+            Open(archive, new ManagedInStream(fileStream));
 
             try
             {
@@ -136,22 +133,21 @@ public sealed class SevenZipNativeBindings : IDisposable
         }
     }
 
+    /// <exception cref="InvalidDataException">7z.dll read the archive and found damaged data in it.</exception>
+    /// <exception cref="IOException">7z.dll could not process the archive, which says nothing about its integrity.</exception>
     public void ExtractMapped(
         string archivePath,
         Guid formatClsid,
-        IReadOnlyDictionary<uint, string> indexToDestinationFilePath)
+        IReadOnlyDictionary<uint, string> indexToDestinationFilePath,
+        Action<double>? reportPercentage = null,
+        CancellationToken cancellationToken = default)
     {
         var archive = CreateInArchive(formatClsid);
         try
         {
             using var fileStream = File.OpenRead(archivePath);
             var inStream = new ManagedInStream(fileStream);
-            ulong maxCheck = 128 * 1024;
-            int hr = archive.Open(inStream, ref maxCheck, null);
-            if (hr != 0)
-            {
-                Marshal.ThrowExceptionForHR(hr);
-            }
+            Open(archive, inStream);
 
             try
             {
@@ -161,16 +157,22 @@ public sealed class SevenZipNativeBindings : IDisposable
                     return;
                 }
 
-                using var callback = new MappedExtractCallback(indexToDestinationFilePath);
+                using var callback = new MappedExtractCallback(indexToDestinationFilePath, reportPercentage, cancellationToken);
                 int extractHr = archive.Extract(indices, (uint)indices.Length, 0, callback);
-                if (extractHr != 0)
+                cancellationToken.ThrowIfCancellationRequested();
+
+                Exception? cause = callback.Error ?? inStream.Error;
+                if (callback.FirstDamage is not null)
                 {
-                    Marshal.ThrowExceptionForHR(extractHr);
+                    throw new InvalidDataException(
+                        $"The archive '{Path.GetFileName(archivePath)}' is damaged ({callback.FirstDamage}). Download it again.",
+                        cause);
                 }
 
-                if (callback.FirstFailure is not null)
+                if (extractHr != HrOk || cause is not null || callback.FirstFailure is not null)
                 {
-                    throw new IOException($"7z.dll extraction failed: {callback.FirstFailure}");
+                    string reason = cause?.Message ?? callback.FirstFailure ?? $"HRESULT 0x{extractHr:X8}";
+                    throw new IOException($"7z.dll extraction failed: {reason}", cause);
                 }
             }
             finally
@@ -181,6 +183,18 @@ public sealed class SevenZipNativeBindings : IDisposable
         finally
         {
             Marshal.ReleaseComObject(archive);
+        }
+    }
+
+    private static void Open(IInArchive archive, ManagedInStream stream)
+    {
+        ulong maxCheck = 128 * 1024;
+        int hr = archive.Open(stream, ref maxCheck, null);
+
+        // S_FALSE (1) means "not an archive of this format", so every non-zero result is a failure.
+        if (hr != HrOk)
+        {
+            throw new IOException($"7z.dll could not open the archive: {stream.Error?.Message ?? $"HRESULT 0x{hr:X8}"}", stream.Error);
         }
     }
 
@@ -253,6 +267,7 @@ public sealed class SevenZipNativeBindings : IDisposable
         if (!string.IsNullOrWhiteSpace(explicitDllPath))
         {
             yield return explicitDllPath;
+            yield break;
         }
 
         string baseDir = AppContext.BaseDirectory;
@@ -272,7 +287,8 @@ public sealed class SevenZipNativeBindings : IDisposable
 
     public sealed record SevenZipEntryInfo(uint Index, string Path, bool IsDirectory, ulong Size);
 
-    [StructLayout(LayoutKind.Explicit)]
+    // PROPVARIANT is 24 bytes in a 64-bit process and 7z.dll writes all of it.
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
     private struct PropVariant
     {
         [FieldOffset(0)] public ushort VarType;
@@ -298,13 +314,17 @@ public sealed class SevenZipNativeBindings : IDisposable
         }
     }
 
+    // Interfaces that 7z.dll calls back into. Every method returns the raw HRESULT ([PreserveSig]), and output
+    // pointers are nint because 7z.dll passes NULL for the results it does not need.
     [ComImport]
     [Guid("23170F69-40C1-278A-0000-000300030000")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IInStream
     {
-        int Read([Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] byte[] data, uint size, out uint processedSize);
-        int Seek(long offset, uint seekOrigin, out ulong newPosition);
+        [PreserveSig]
+        int Read(nint data, uint size, nint processedSize);
+        [PreserveSig]
+        int Seek(long offset, uint seekOrigin, nint newPosition);
     }
 
     [ComImport]
@@ -312,7 +332,8 @@ public sealed class SevenZipNativeBindings : IDisposable
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface ISequentialOutStream
     {
-        int Write([In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] byte[] data, uint size, out uint processedSize);
+        [PreserveSig]
+        int Write(nint data, uint size, nint processedSize);
     }
 
     [ComImport]
@@ -320,7 +341,9 @@ public sealed class SevenZipNativeBindings : IDisposable
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IArchiveOpenCallback
     {
+        [PreserveSig]
         int SetTotal(nint files, nint bytes);
+        [PreserveSig]
         int SetCompleted(nint files, nint bytes);
     }
 
@@ -329,10 +352,15 @@ public sealed class SevenZipNativeBindings : IDisposable
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IArchiveExtractCallback
     {
+        [PreserveSig]
         int SetTotal(ulong total);
-        int SetCompleted([In] ref ulong completeValue);
+        [PreserveSig]
+        int SetCompleted(nint completeValue);
+        [PreserveSig]
         int GetStream(uint index, [MarshalAs(UnmanagedType.Interface)] out ISequentialOutStream? outStream, int askExtractMode);
+        [PreserveSig]
         int PrepareOperation(int askExtractMode);
+        [PreserveSig]
         int SetOperationResult(int operationResult);
     }
 
@@ -354,81 +382,170 @@ public sealed class SevenZipNativeBindings : IDisposable
             IArchiveExtractCallback extractCallback);
     }
 
-    private sealed class ManagedInStream(Stream stream) : IInStream
+    private sealed class ManagedInStream(FileStream stream) : IInStream
     {
-        public int Read(byte[] data, uint size, out uint processedSize)
+        public Exception? Error { get; private set; }
+
+        public int Read(nint data, uint size, nint processedSize)
         {
-            int read = stream.Read(data, 0, (int)Math.Min(size, (uint)data.Length));
-            processedSize = (uint)Math.Max(0, read);
-            return 0;
+            try
+            {
+                int read = stream.Read(new Span<byte>((void*)data, (int)Math.Min(size, int.MaxValue)));
+                if (processedSize != nint.Zero)
+                {
+                    *(uint*)processedSize = (uint)read;
+                }
+
+                return HrOk;
+            }
+            catch (Exception ex)
+            {
+                Error ??= ex;
+                return ex.HResult;
+            }
         }
 
-        public int Seek(long offset, uint seekOrigin, out ulong newPosition)
+        public int Seek(long offset, uint seekOrigin, nint newPosition)
         {
-            SeekOrigin origin = seekOrigin switch
+            try
             {
-                0 => SeekOrigin.Begin,
-                1 => SeekOrigin.Current,
-                2 => SeekOrigin.End,
-                _ => SeekOrigin.Begin
-            };
-            newPosition = (ulong)stream.Seek(offset, origin);
-            return 0;
+                long position = stream.Seek(offset, (SeekOrigin)seekOrigin);
+                if (newPosition != nint.Zero)
+                {
+                    *(long*)newPosition = position;
+                }
+
+                return HrOk;
+            }
+            catch (Exception ex)
+            {
+                // 7z.dll probes damaged archives with invalid offsets, so this is not recorded as an I/O error.
+                return ex.HResult;
+            }
         }
     }
 
-    private sealed class ManagedOutStream(FileStream stream) : ISequentialOutStream, IDisposable
+    private sealed class ManagedOutStream(FileStream stream, Action<Exception> onError) : ISequentialOutStream, IDisposable
     {
-        public int Write(byte[] data, uint size, out uint processedSize)
+        public int Write(nint data, uint size, nint processedSize)
         {
-            int count = (int)Math.Min(size, (uint)data.Length);
-            stream.Write(data, 0, count);
-            processedSize = (uint)count;
-            return 0;
+            try
+            {
+                int count = (int)Math.Min(size, int.MaxValue);
+                stream.Write(new ReadOnlySpan<byte>((void*)data, count));
+                if (processedSize != nint.Zero)
+                {
+                    *(uint*)processedSize = (uint)count;
+                }
+
+                return HrOk;
+            }
+            catch (Exception ex)
+            {
+                onError(ex);
+                return ex.HResult;
+            }
         }
 
         public void Dispose() => stream.Dispose();
     }
 
-    private sealed class MappedExtractCallback(IReadOnlyDictionary<uint, string> targets) : IArchiveExtractCallback, IDisposable
+    private sealed class MappedExtractCallback(
+        IReadOnlyDictionary<uint, string> targets,
+        Action<double>? reportPercentage,
+        CancellationToken cancellationToken) : IArchiveExtractCallback, IDisposable
     {
         private ManagedOutStream? _activeStream;
+        private ulong _total;
+
         public string? FirstFailure { get; private set; }
 
-        public int SetTotal(ulong total) => 0;
-        public int SetCompleted(ref ulong completeValue) => 0;
-        public int PrepareOperation(int askExtractMode) => 0;
+        /// <summary>The first result that proves the archive itself is damaged, as opposed to unsupported.</summary>
+        public string? FirstDamage { get; private set; }
+
+        public Exception? Error { get; private set; }
+
+        public int SetTotal(ulong total)
+        {
+            _total = total;
+            return HrOk;
+        }
+
+        public int SetCompleted(nint completeValue) => Guard(() =>
+        {
+            if (completeValue != nint.Zero && _total > 0)
+            {
+                reportPercentage?.Invoke((double)*(ulong*)completeValue / _total * 100.0);
+            }
+        });
+
+        public int PrepareOperation(int askExtractMode) => HrOk;
 
         public int GetStream(uint index, out ISequentialOutStream? outStream, int askExtractMode)
         {
-            DisposeActive();
-            outStream = null;
-            if (askExtractMode != 0 /* kExtract */ || !targets.TryGetValue(index, out string? destPath))
+            ManagedOutStream? opened = null;
+            int hr = Guard(() =>
             {
-                return 0;
-            }
+                DisposeActive();
+                if (askExtractMode != 0 /* kExtract */ || !targets.TryGetValue(index, out string? destPath))
+                {
+                    return;
+                }
 
-            string? dir = Path.GetDirectoryName(destPath);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
+                string? dir = Path.GetDirectoryName(destPath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
 
-            var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024);
-            _activeStream = new ManagedOutStream(fs);
-            outStream = _activeStream;
-            return 0;
+                var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024);
+                opened = _activeStream = new ManagedOutStream(fs, ex => Error ??= ex);
+            });
+            outStream = opened;
+            return hr;
         }
 
-        public int SetOperationResult(int operationResult)
+        public int SetOperationResult(int operationResult) => Guard(() =>
         {
             DisposeActive();
-            if (operationResult != 0 && FirstFailure is null)
+            if (operationResult != 0)
             {
-                FirstFailure = $"7z operation result code {operationResult}";
+                FirstFailure ??= $"7z operation result code {operationResult}";
+                FirstDamage ??= DescribeDamage(operationResult);
+            }
+        });
+
+        // NArchive::NExtract::NOperationResult. Unsupported method (1), not an archive (7), wrong password (9)
+        // and unknown codes are no proof of damage.
+        private static string? DescribeDamage(int operationResult) => operationResult switch
+        {
+            2 => "data error",
+            3 => "checksum error",
+            4 => "missing data",
+            5 => "unexpected end of data",
+            6 => "data after the end",
+            8 => "header error",
+            _ => null,
+        };
+
+        /// <summary>Turns cancellation and managed exceptions into failing HRESULTs, keeping the original exception.</summary>
+        private int Guard(Action action)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return HrAbort;
             }
 
-            return 0;
+            try
+            {
+                action();
+                return HrOk;
+            }
+            catch (Exception ex)
+            {
+                Error ??= ex;
+                return ex.HResult;
+            }
         }
 
         private void DisposeActive()

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using Hangar.Core.Domain;
 using Hangar.Core.Persistence;
@@ -8,17 +9,29 @@ namespace Hangar.Providers.Portable;
 
 /// <summary>
 /// GitLab Releases API v4 client supporting gitlab.com and self-hosted GitLab instances
-/// with persistent ETag / If-None-Match caching and Windows Credential Manager PRIVATE-TOKEN auth.
+/// with persistent ETag / If-None-Match caching. Access tokens come from Windows Credential Manager and are sent as
+/// "Authorization: Bearer" (dropped by HttpClient on redirects), only over https and only to the host they were stored for.
 /// </summary>
 public sealed class GitLabReleaseClient(
     HttpClient httpClient,
     HangarRepository repository,
-    CredentialVaultService credentialVault)
+    Func<string, string?> readSecret)
 {
+    private const string GitLabHost = "gitlab.com";
+
+    public GitLabReleaseClient(HttpClient httpClient, HangarRepository repository, CredentialVaultService credentialVault)
+        : this(httpClient, repository, credentialVault.ReadSecret)
+    {
+    }
+
     public static (string BaseUrl, string ProjectPath) ParseGitLabTarget(string repositoryOrUrl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryOrUrl);
         string input = repositoryOrUrl.Trim().TrimEnd('/');
+        if (input.StartsWith("gitlab.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            input = "https://" + input;
+        }
 
         if (input.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
             input.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
@@ -39,13 +52,30 @@ public sealed class GitLabReleaseClient(
 
             if (string.IsNullOrWhiteSpace(projectPath))
             {
-                throw new FormatException($"Unable to determine GitLab project path from '{repositoryOrUrl}'.");
+                throw new ReleaseSourceException($"Unable to determine GitLab project path from '{repositoryOrUrl}'.");
             }
 
             return (baseUrl, projectPath);
         }
 
         return ("https://gitlab.com", input.Trim('/'));
+    }
+
+    /// <summary>
+    /// Credential name whose token may be sent to <paramref name="baseUri"/>, or null when none may be.
+    /// The generic GitLab token belongs to gitlab.com alone.
+    /// </summary>
+    public static string? ResolveTokenTarget(Uri baseUri)
+    {
+        ArgumentNullException.ThrowIfNull(baseUri);
+        if (baseUri.Scheme != Uri.UriSchemeHttps)
+        {
+            return null;
+        }
+
+        string target = CredentialVaultService.GetTargetNameForProvider(baseUri.Host);
+        bool isShared = target is CredentialVaultService.GitLabTargetName or CredentialVaultService.GitHubTargetName;
+        return !isShared || string.Equals(baseUri.Host, GitLabHost, StringComparison.OrdinalIgnoreCase) ? target : null;
     }
 
     public async Task<ReleaseDescriptor> GetLatestReleaseAsync(
@@ -57,7 +87,7 @@ public sealed class GitLabReleaseClient(
         string url = $"{baseUrl}/api/v4/projects/{encodedProject}/releases?per_page=10";
         string cacheKey = $"gitlab:{baseUrl.ToLowerInvariant()}:{projectPath.ToLowerInvariant()}:releases";
 
-        var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, baseUrl, cancellationToken);
+        var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, baseUrl, $"releases of '{projectPath}'", cancellationToken);
         var releases = JsonSerializer.Deserialize(json, ReleaseApiJsonContext.Default.ListGitLabReleaseDto)
                        ?? throw new InvalidDataException($"Empty GitLab release list for '{projectPath}'.");
 
@@ -77,7 +107,7 @@ public sealed class GitLabReleaseClient(
         string url = $"{baseUrl}/api/v4/projects/{encodedProject}/releases/{encodedTag}";
         string cacheKey = $"gitlab:{baseUrl.ToLowerInvariant()}:{projectPath.ToLowerInvariant()}:tag:{tag.Trim().ToLowerInvariant()}";
 
-        var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, baseUrl, cancellationToken);
+        var (json, fromCache) = await FetchWithETagAsync(url, cacheKey, baseUrl, $"release '{tag.Trim()}' of '{projectPath}'", cancellationToken);
         var dto = JsonSerializer.Deserialize(json, ReleaseApiJsonContext.Default.GitLabReleaseDto)
                   ?? throw new InvalidDataException($"Empty GitLab release payload for '{projectPath}' tag '{tag}'.");
         return MapRelease(projectPath, dto, fromCache);
@@ -87,17 +117,17 @@ public sealed class GitLabReleaseClient(
         string url,
         string cacheKey,
         string baseUrl,
+        string description,
         CancellationToken cancellationToken)
     {
         var cached = await repository.GetETagCacheAsync(cacheKey, cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
 
-        string host = new Uri(baseUrl, UriKind.Absolute).Host;
-        string? token = credentialVault.ReadSecret(CredentialVaultService.GetTargetNameForProvider(host))
-                        ?? credentialVault.ReadSecret(CredentialVaultService.GitLabTargetName);
+        var baseUri = new Uri(baseUrl, UriKind.Absolute);
+        string? token = ResolveTokenTarget(baseUri) is { } target ? readSecret(target) : null;
         if (!string.IsNullOrWhiteSpace(token))
         {
-            request.Headers.TryAddWithoutValidation("PRIVATE-TOKEN", token.Trim());
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
         }
 
         if (cached is not null && !string.IsNullOrWhiteSpace(cached.ETag))
@@ -113,7 +143,11 @@ public sealed class GitLabReleaseClient(
             return (cached.ResponseJson, true);
         }
 
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            throw CreateError(response.StatusCode, baseUri, description, hasToken: !string.IsNullOrWhiteSpace(token));
+        }
+
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
         string? etag = response.Headers.ETag?.ToString();
 
@@ -130,6 +164,29 @@ public sealed class GitLabReleaseClient(
         }
 
         return (body, false);
+    }
+
+    private static ReleaseSourceException CreateError(HttpStatusCode status, Uri baseUri, string description, bool hasToken)
+    {
+        string host = baseUri.Host;
+        string message = status switch
+        {
+            HttpStatusCode.NotFound => $"{host} has no {description}, or they are private.",
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => $"{host} denied access to the {description}.",
+            HttpStatusCode.TooManyRequests => $"{host} is rate limiting requests. Try again later.",
+            _ => $"{host} answered HTTP {(int)status} for the {description}."
+        };
+
+        if (status is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            message += baseUri.Scheme != Uri.UriSchemeHttps
+                ? " Hangar sends access tokens only over https."
+                : hasToken
+                    ? $" Check the stored token: hangar token status {host}"
+                    : $" If they need an access token, store one with: hangar token set {host}";
+        }
+
+        return new ReleaseSourceException(message, status);
     }
 
     private static ReleaseDescriptor MapRelease(string projectPath, GitLabReleaseDto dto, bool fromCache)

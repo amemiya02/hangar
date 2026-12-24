@@ -126,4 +126,60 @@ public sealed class HeuristicAssetScorerTests
     {
         Assert.Equal(expected, HeuristicAssetScorer.IsChecksumAsset(name));
     }
+
+    [Fact]
+    public void AcceptsAppsWhoseNameStartsWithSourceButRejectsSourceArchives()
+    {
+        var assets = new[]
+        {
+            new ReleaseAsset("sourcegit_2025.01.osx-arm64.zip", "https://example/osx"),
+            new ReleaseAsset("sourcegit_2025.01.win-x64.zip", "https://example/win")
+        };
+
+        Assert.Equal("sourcegit_2025.01.win-x64.zip", _scorer.SelectBestAsset(assets, PackageArchitecture.X64)?.Asset.Name);
+
+        string[] sourceArchives = ["source.zip", "sources.zip", "sourcecode.zip", "source-code.zip", "app-src.zip", "app_src.zip"];
+        Assert.All(sourceArchives, name =>
+            Assert.True(_scorer.ScoreAssets([new ReleaseAsset(name, "https://example/s")], PackageArchitecture.X64)[0].IsRejected, name));
+    }
+
+    [Theory]
+    [InlineData("t_Windows_32bit.zip", "t_Windows_64bit.zip")]
+    [InlineData("t-win-32.zip", "t-win-64.zip")]
+    [InlineData("t_windows_32-bit.zip", "t_windows_64-bit.zip")]
+    public void PrefersThe64BitVariantOnX64(string name32, string name64)
+    {
+        var assets = new[] { new ReleaseAsset(name32, "https://example/32"), new ReleaseAsset(name64, "https://example/64") };
+
+        Assert.Equal(name64, _scorer.SelectBestAsset(assets, PackageArchitecture.X64)?.Asset.Name);
+        Assert.Equal(name32, _scorer.SelectBestAsset(assets, PackageArchitecture.X86)?.Asset.Name);
+    }
+
+    [Theory]
+    [InlineData("t-windows-arm.zip", PackageArchitecture.X64, true)]
+    [InlineData("t-windows-arm.zip", PackageArchitecture.Arm64, true)]
+    [InlineData("t_windows_arm_32bit.zip", PackageArchitecture.X64, true)]
+    [InlineData("t_windows_arm_64bit.zip", PackageArchitecture.X64, true)]
+    [InlineData("t_windows_arm_64bit.zip", PackageArchitecture.Arm64, false)]
+    [InlineData("gcc-arm-none-eabi-win32.zip", PackageArchitecture.X64, false)]
+    [InlineData("app-win-32.1.zip", PackageArchitecture.Arm64, false)]
+    [InlineData("app-win-64.2.zip", PackageArchitecture.X86, false)]
+    public void ArmMarkersAndVersionNumbersAreNotMistakenForAnX86OrX64Build(string name, PackageArchitecture target, bool rejected)
+    {
+        Assert.Equal(rejected, _scorer.ScoreAssets([new ReleaseAsset(name, "https://example/a")], target)[0].IsRejected);
+    }
+
+    [Fact]
+    public void ScoresAFreeTextLinkTitleByTheFileBehindIt()
+    {
+        var assets = new[]
+        {
+            new ReleaseAsset("Linux: x64", "https://gitlab.com/g/p/-/releases/v1/downloads/tool-linux.zip"),
+            new ReleaseAsset("Windows: x64", "https://gitlab.com/g/p/-/releases/v1/downloads/tool.zip")
+        };
+
+        var best = _scorer.SelectBestAsset(assets, PackageArchitecture.X64);
+
+        Assert.Equal("Windows: x64", best?.Asset.Name);
+    }
 }

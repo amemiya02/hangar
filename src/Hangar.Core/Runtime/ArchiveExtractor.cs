@@ -99,7 +99,7 @@ public sealed class ArchiveExtractor(string? explicitSevenZipDllPath = null)
 
         int extracted = 0;
         var executables = new List<string>();
-        int total = Math.Max(1, zip.Entries.Count);
+        var throttled = new PercentageReporter(progress);
         int index = 0;
 
         foreach (var entry in zip.Entries)
@@ -137,9 +137,10 @@ public sealed class ArchiveExtractor(string? explicitSevenZipDllPath = null)
                 executables.Add(targetPath);
             }
 
-            progress?.Report(new OperationProgress("extract", $"Extracting {relTarget}", (double)index / total * 100.0));
+            throttled.Report($"Extracting {relTarget}", (double)index / zip.Entries.Count * 100.0);
         }
 
+        throttled.Complete(extracted);
         return new ExtractionResult(
             destinationDirectory,
             plan.ShouldStripRoot,
@@ -158,6 +159,9 @@ public sealed class ArchiveExtractor(string? explicitSevenZipDllPath = null)
         IProgress<OperationProgress>? progress,
         CancellationToken cancellationToken)
     {
+        // Each pass decompresses the whole archive, so each one accounts for half of the reported percentage.
+        var throttled = new PercentageReporter(progress);
+
         // Pass 1: inspect all entry names for deterministic single-root stripping & Zip-Slip validation.
         var rawNames = new List<string>();
         await using (var rawStream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true))
@@ -170,6 +174,8 @@ public sealed class ArchiveExtractor(string? explicitSevenZipDllPath = null)
                     ? entry.Name + "/"
                     : entry.Name;
                 rawNames.Add(name);
+                double inspected = (double)rawStream.Position / rawStream.Length * 50.0;
+                throttled.Report($"Inspecting {Path.GetFileName(archivePath)} ({(int)inspected}%)...", inspected);
             }
         }
 
@@ -228,10 +234,11 @@ public sealed class ArchiveExtractor(string? explicitSevenZipDllPath = null)
                     executables.Add(targetPath);
                 }
 
-                progress?.Report(new OperationProgress("extract", $"Extracting {relTarget}"));
+                throttled.Report($"Extracting {relTarget}", 50.0 + ((double)rawStream.Position / rawStream.Length * 50.0));
             }
         }
 
+        throttled.Complete(extracted);
         return new ExtractionResult(
             destinationDirectory,
             plan.ShouldStripRoot,
@@ -241,121 +248,205 @@ public sealed class ArchiveExtractor(string? explicitSevenZipDllPath = null)
             engineName);
     }
 
-    private async Task<ExtractionResult> ExtractSevenZipAsync(
+    private Task<ExtractionResult> ExtractSevenZipAsync(
+        string archivePath,
+        string destinationDirectory,
+        bool? stripRootOverride,
+        IProgress<OperationProgress>? progress,
+        CancellationToken cancellationToken) =>
+        Task.Run(() =>
+        {
+            // Prefer native 7z.dll COM bindings when available; fall back to managed SharpCompress otherwise.
+            using var native7z = SevenZipNativeBindings.TryLoad(explicitSevenZipDllPath);
+            if (native7z is not null && SevenZipNativeBindings.TryGetFormatClsid(archivePath, out Guid clsid))
+            {
+                var result = TryExtractWithNativeSevenZip(native7z, clsid, archivePath, destinationDirectory, stripRootOverride, progress, cancellationToken);
+                if (result is not null)
+                {
+                    return result;
+                }
+            }
+
+            return ExtractWithSharpCompress(archivePath, destinationDirectory, stripRootOverride, progress, cancellationToken);
+        }, cancellationToken);
+
+    /// <summary>
+    /// Returns null when 7z.dll cannot handle the archive and throws <see cref="InvalidDataException"/> when it finds
+    /// damaged data. Neither case leaves partial files behind.
+    /// </summary>
+    private static ExtractionResult? TryExtractWithNativeSevenZip(
+        SevenZipNativeBindings native7z,
+        Guid clsid,
         string archivePath,
         string destinationDirectory,
         bool? stripRootOverride,
         IProgress<OperationProgress>? progress,
         CancellationToken cancellationToken)
     {
-        // Prefer native 7z.dll COM bindings when available; fall back to managed SharpCompress otherwise.
-        using var native7z = SevenZipNativeBindings.TryLoad(explicitSevenZipDllPath);
-        if (native7z is not null && SevenZipNativeBindings.TryGetFormatClsid(archivePath, out Guid clsid))
+        IReadOnlyList<SevenZipNativeBindings.SevenZipEntryInfo> entries;
+        try
         {
-            return await Task.Run(() =>
-            {
-                var entries = native7z.ListEntries(archivePath, clsid);
-                var rawPaths = entries.Select(e => e.IsDirectory && !e.Path.EndsWith('/') ? e.Path + "/" : e.Path);
-                var plan = SingleRootPathStripper.BuildExtractionPlan(rawPaths, stripRootOverride);
-
-                var fileMap = new Dictionary<uint, string>();
-                var executables = new List<string>();
-
-                foreach (var entry in entries)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    string key = entry.IsDirectory && !entry.Path.EndsWith('/') ? entry.Path + "/" : entry.Path;
-                    if (!plan.EntryTargetMap.TryGetValue(key, out string? relTarget))
-                    {
-                        continue;
-                    }
-
-                    string targetPath = SingleRootPathStripper.ResolveSafeDestinationPath(destinationDirectory, relTarget);
-                    if (entry.IsDirectory)
-                    {
-                        Directory.CreateDirectory(targetPath);
-                    }
-                    else
-                    {
-                        fileMap[entry.Index] = targetPath;
-                        if (targetPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                        {
-                            executables.Add(targetPath);
-                        }
-                    }
-                }
-
-                progress?.Report(new OperationProgress("extract", $"Extracting {fileMap.Count} files via native 7z.dll..."));
-                native7z.ExtractMapped(archivePath, clsid, fileMap);
-
-                return new ExtractionResult(
-                    destinationDirectory,
-                    plan.ShouldStripRoot,
-                    plan.DetectedRootDirectory,
-                    fileMap.Count,
-                    executables,
-                    "native-7z-dll");
-            }, cancellationToken);
+            entries = native7z.ListEntries(archivePath, clsid);
+        }
+        catch (Exception ex)
+        {
+            ReportNativeFailure(progress, ex);
+            return null;
         }
 
-        return await Task.Run(() =>
+        var rawPaths = entries.Select(e => e.IsDirectory && !e.Path.EndsWith('/') ? e.Path + "/" : e.Path);
+        var plan = SingleRootPathStripper.BuildExtractionPlan(rawPaths, stripRootOverride);
+
+        var fileMap = new Dictionary<uint, string>();
+        var executables = new List<string>();
+
+        foreach (var entry in entries)
         {
-            using var archive = ArchiveFactory.Open(archivePath);
-            var rawEntries = archive.Entries
-                .Where(e => !string.IsNullOrEmpty(e.Key))
-                .Select(e => e.IsDirectory && !e.Key!.EndsWith('/') ? e.Key + "/" : e.Key!)
-                .ToList();
-
-            var plan = SingleRootPathStripper.BuildExtractionPlan(rawEntries, stripRootOverride);
-            int extracted = 0;
-            var executables = new List<string>();
-
-            foreach (var entry in archive.Entries)
+            cancellationToken.ThrowIfCancellationRequested();
+            string key = entry.IsDirectory && !entry.Path.EndsWith('/') ? entry.Path + "/" : entry.Path;
+            if (!plan.EntryTargetMap.TryGetValue(key, out string? relTarget))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrEmpty(entry.Key))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                string key = entry.IsDirectory && !entry.Key.EndsWith('/') ? entry.Key + "/" : entry.Key;
-                if (!plan.EntryTargetMap.TryGetValue(key, out string? relTarget))
-                {
-                    continue;
-                }
-
-                string targetPath = SingleRootPathStripper.ResolveSafeDestinationPath(destinationDirectory, relTarget);
-                if (entry.IsDirectory)
-                {
-                    Directory.CreateDirectory(targetPath);
-                    continue;
-                }
-
-                string? parent = Path.GetDirectoryName(targetPath);
-                if (!string.IsNullOrEmpty(parent))
-                {
-                    Directory.CreateDirectory(parent);
-                }
-
-                using var entryStream = entry.OpenEntryStream();
-                using var outStream = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024);
-                entryStream.CopyTo(outStream);
-                extracted++;
-
+            string targetPath = SingleRootPathStripper.ResolveSafeDestinationPath(destinationDirectory, relTarget);
+            if (entry.IsDirectory)
+            {
+                Directory.CreateDirectory(targetPath);
+            }
+            else
+            {
+                fileMap[entry.Index] = targetPath;
                 if (targetPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 {
                     executables.Add(targetPath);
                 }
             }
+        }
 
-            return new ExtractionResult(
-                destinationDirectory,
-                plan.ShouldStripRoot,
-                plan.DetectedRootDirectory,
-                extracted,
-                executables,
-                "sharpcompress-7z");
-        }, cancellationToken);
+        var throttled = new PercentageReporter(progress);
+        try
+        {
+            native7z.ExtractMapped(
+                archivePath,
+                clsid,
+                fileMap,
+                percentage => throttled.Report($"Extracting {fileMap.Count} files via native 7z.dll ({(int)percentage}%)...", percentage),
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            foreach (string partialFile in fileMap.Values.Where(File.Exists))
+            {
+                File.Delete(partialFile);
+            }
+
+            // SharpCompress does not verify the checksums of .7z entries, so it would accept the damaged files.
+            if (ex is InvalidDataException)
+            {
+                throw;
+            }
+
+            ReportNativeFailure(progress, ex);
+            return null;
+        }
+
+        throttled.Complete(fileMap.Count);
+        return new ExtractionResult(
+            destinationDirectory,
+            plan.ShouldStripRoot,
+            plan.DetectedRootDirectory,
+            fileMap.Count,
+            executables,
+            "native-7z-dll");
+    }
+
+    private static void ReportNativeFailure(IProgress<OperationProgress>? progress, Exception ex) =>
+        progress?.Report(new OperationProgress("extract", $"{ex.Message} Using the built-in extractor instead."));
+
+    private static ExtractionResult ExtractWithSharpCompress(
+        string archivePath,
+        string destinationDirectory,
+        bool? stripRootOverride,
+        IProgress<OperationProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        using var archive = ArchiveFactory.Open(archivePath);
+        var archiveEntries = archive.Entries.Where(e => !string.IsNullOrEmpty(e.Key)).ToList();
+        var rawEntries = archiveEntries.Select(e => e.IsDirectory && !e.Key!.EndsWith('/') ? e.Key + "/" : e.Key!);
+
+        var plan = SingleRootPathStripper.BuildExtractionPlan(rawEntries, stripRootOverride);
+        int extracted = 0;
+        int index = 0;
+        var executables = new List<string>();
+        var throttled = new PercentageReporter(progress);
+
+        foreach (var entry in archiveEntries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            index++;
+
+            string key = entry.IsDirectory && !entry.Key!.EndsWith('/') ? entry.Key + "/" : entry.Key!;
+            if (!plan.EntryTargetMap.TryGetValue(key, out string? relTarget))
+            {
+                continue;
+            }
+
+            string targetPath = SingleRootPathStripper.ResolveSafeDestinationPath(destinationDirectory, relTarget);
+            if (entry.IsDirectory)
+            {
+                Directory.CreateDirectory(targetPath);
+                continue;
+            }
+
+            string? parent = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+
+            using (var entryStream = entry.OpenEntryStream())
+            using (var outStream = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024))
+            {
+                entryStream.CopyTo(outStream);
+            }
+
+            extracted++;
+            if (targetPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                executables.Add(targetPath);
+            }
+
+            throttled.Report($"Extracting {relTarget}", (double)index / archiveEntries.Count * 100.0);
+        }
+
+        throttled.Complete(extracted);
+        return new ExtractionResult(
+            destinationDirectory,
+            plan.ShouldStripRoot,
+            plan.DetectedRootDirectory,
+            extracted,
+            executables,
+            "sharpcompress-7z");
+    }
+
+    /// <summary>Forwards a report only when the whole percentage advances, so an archive causes about 100 reports at most.</summary>
+    private sealed class PercentageReporter(IProgress<OperationProgress>? progress)
+    {
+        private int _lastPercentage = -1;
+
+        public void Report(string message, double percentage)
+        {
+            int whole = Math.Min((int)percentage, 99);
+            if (whole > _lastPercentage)
+            {
+                _lastPercentage = whole;
+                progress?.Report(new OperationProgress("extract", message, whole));
+            }
+        }
+
+        public void Complete(int fileCount) =>
+            progress?.Report(new OperationProgress("extract", $"Extracted {fileCount} files", 100.0));
     }
 
     private static async Task CopyFileAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken)
