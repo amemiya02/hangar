@@ -270,7 +270,10 @@ public sealed class ArchiveExtractor(string? explicitSevenZipDllPath = null)
             return ExtractWithSharpCompress(archivePath, destinationDirectory, stripRootOverride, progress, cancellationToken);
         }, cancellationToken);
 
-    /// <summary>Returns null when 7z.dll cannot extract the archive, leaving no partial files behind.</summary>
+    /// <summary>
+    /// Returns null when 7z.dll cannot handle the archive and throws <see cref="InvalidDataException"/> when it finds
+    /// damaged data. Neither case leaves partial files behind.
+    /// </summary>
     private static ExtractionResult? TryExtractWithNativeSevenZip(
         SevenZipNativeBindings native7z,
         Guid clsid,
@@ -336,6 +339,12 @@ public sealed class ArchiveExtractor(string? explicitSevenZipDllPath = null)
             foreach (string partialFile in fileMap.Values.Where(File.Exists))
             {
                 File.Delete(partialFile);
+            }
+
+            // SharpCompress does not verify the checksums of .7z entries, so it would accept the damaged files.
+            if (ex is InvalidDataException)
+            {
+                throw;
             }
 
             ReportNativeFailure(progress, ex);

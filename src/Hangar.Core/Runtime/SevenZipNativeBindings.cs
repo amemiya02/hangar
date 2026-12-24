@@ -133,6 +133,8 @@ public sealed unsafe class SevenZipNativeBindings : IDisposable
         }
     }
 
+    /// <exception cref="InvalidDataException">7z.dll read the archive and found damaged data in it.</exception>
+    /// <exception cref="IOException">7z.dll could not process the archive, which says nothing about its integrity.</exception>
     public void ExtractMapped(
         string archivePath,
         Guid formatClsid,
@@ -160,6 +162,13 @@ public sealed unsafe class SevenZipNativeBindings : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
 
                 Exception? cause = callback.Error ?? inStream.Error;
+                if (callback.FirstDamage is not null)
+                {
+                    throw new InvalidDataException(
+                        $"The archive '{Path.GetFileName(archivePath)}' is damaged ({callback.FirstDamage}). Download it again.",
+                        cause);
+                }
+
                 if (extractHr != HrOk || cause is not null || callback.FirstFailure is not null)
                 {
                     string reason = cause?.Message ?? callback.FirstFailure ?? $"HRESULT 0x{extractHr:X8}";
@@ -450,6 +459,10 @@ public sealed unsafe class SevenZipNativeBindings : IDisposable
         private ulong _total;
 
         public string? FirstFailure { get; private set; }
+
+        /// <summary>The first result that proves the archive itself is damaged, as opposed to unsupported.</summary>
+        public string? FirstDamage { get; private set; }
+
         public Exception? Error { get; private set; }
 
         public int SetTotal(ulong total)
@@ -495,11 +508,25 @@ public sealed unsafe class SevenZipNativeBindings : IDisposable
         public int SetOperationResult(int operationResult) => Guard(() =>
         {
             DisposeActive();
-            if (operationResult != 0 && FirstFailure is null)
+            if (operationResult != 0)
             {
-                FirstFailure = $"7z operation result code {operationResult}";
+                FirstFailure ??= $"7z operation result code {operationResult}";
+                FirstDamage ??= DescribeDamage(operationResult);
             }
         });
+
+        // NArchive::NExtract::NOperationResult. Unsupported method (1), not an archive (7), wrong password (9)
+        // and unknown codes are no proof of damage.
+        private static string? DescribeDamage(int operationResult) => operationResult switch
+        {
+            2 => "data error",
+            3 => "checksum error",
+            4 => "missing data",
+            5 => "unexpected end of data",
+            6 => "data after the end",
+            8 => "header error",
+            _ => null,
+        };
 
         /// <summary>Turns cancellation and managed exceptions into failing HRESULTs, keeping the original exception.</summary>
         private int Guard(Action action)

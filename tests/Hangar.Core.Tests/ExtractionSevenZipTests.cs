@@ -88,6 +88,65 @@ public sealed class ExtractionSevenZipTests : IDisposable
     }
 
     [Theory]
+    [InlineData(StoredArchiveBase64, 40)] // Inside a.txt, stored without compression.
+    [InlineData(StoredArchiveBase64, 50)] // Inside tool.exe; a.txt before it is intact.
+    [InlineData(SolidArchiveBase64, 100)] // Inside the LZMA stream shared by all files.
+    [InlineData(SolidArchiveBase64, 500)]
+    public async Task DamagedArchiveIsRefusedInsteadOfHandedToTheManagedEngine(string archiveBase64, int damagedOffset)
+    {
+        if (!File.Exists(InstalledSevenZipDll))
+        {
+            return;
+        }
+
+        string archive = WriteDamagedArchive("damaged.7z", archiveBase64, damagedOffset);
+        string dest = Path.Combine(_tempRoot, "damaged");
+        var progress = new RecordingProgress();
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new ArchiveExtractor(InstalledSevenZipDll).ExtractAsync(archive, dest, progress: progress));
+
+        Assert.Contains("damaged.7z", error.Message);
+        Assert.Contains("is damaged", error.Message);
+        Assert.Empty(Directory.GetFiles(dest, "*", SearchOption.AllDirectories));
+        Assert.DoesNotContain(progress.Reports, r => r.Message.Contains("built-in extractor") || r.Percentage >= 100.0);
+    }
+
+    [Fact]
+    public async Task NoSingleDamagedByteEverYieldsWrongFilesWithSevenZipInstalled()
+    {
+        if (!File.Exists(InstalledSevenZipDll))
+        {
+            return;
+        }
+
+        var accepted = new List<int>();
+        int length = Convert.FromBase64String(StoredArchiveBase64).Length;
+        for (int offset = 0; offset < length; offset++)
+        {
+            string archive = WriteDamagedArchive($"damaged-{offset}.7z", StoredArchiveBase64, offset);
+            string dest = Path.Combine(_tempRoot, $"sweep-{offset}");
+            try
+            {
+                await new ArchiveExtractor(InstalledSevenZipDll).ExtractAsync(archive, dest);
+            }
+            catch (Exception)
+            {
+                continue; // Refusing the archive is always safe.
+            }
+
+            if (Directory.GetFiles(dest).Length != 2
+                || await File.ReadAllTextAsync(Path.Combine(dest, "a.txt")) != "hello stored\n"
+                || await File.ReadAllTextAsync(Path.Combine(dest, "tool.exe")) != "MZ stored tool")
+            {
+                accepted.Add(offset);
+            }
+        }
+
+        Assert.Empty(accepted);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ReportsPercentageAndHonoursCancellation(bool native)
@@ -143,6 +202,15 @@ public sealed class ExtractionSevenZipTests : IDisposable
         return path;
     }
 
+    private string WriteDamagedArchive(string fileName, string archiveBase64, int offset)
+    {
+        byte[] bytes = Convert.FromBase64String(archiveBase64);
+        bytes[offset] ^= 0x01;
+        string path = Path.Combine(_tempRoot, fileName);
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
     public void Dispose()
     {
         try
@@ -154,6 +222,10 @@ public sealed class ExtractionSevenZipTests : IDisposable
             // Best effort
         }
     }
+
+    // a.txt ("hello stored\n"), tool.exe ("MZ stored tool"). Created with: 7z a -t7z -mx=0 -mhc=off -mtm=off -mtc=off -mta=off
+    private const string StoredArchiveBase64 =
+        "N3q8ryccAARmHdlFGwAAAAAAAABeAAAAAAAAAOaZYHloZWxsbyBzdG9yZWQKTVogc3RvcmVkIHRvb2wBBAYAAgkNDgAHCwIAAQEAAQEADA0OAAgKARfb8ziNXUxzAAAFAhkFAAAAAAARHwBhAC4AdAB4AHQAAAB0AG8AbwBsAC4AZQB4AGUAAAAZABUKAQAgAAAAIAAAAAAA";
 
     // pkg-1.0/: readme.txt, empty.txt, emptydir/, bin/tool.exe (3000 bytes, i % 7), data/big.bin (200000 bytes, i % 253),
     // many/f000..f199.txt ("file <i>"). Created with: 7z a -t7z -ms=on -mtm=off -mx=9
