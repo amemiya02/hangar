@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hangar.App.Services;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
@@ -5,6 +6,9 @@ using Hangar.Core.Persistence;
 using Hangar.Core.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Hangar.App;
 
@@ -12,6 +16,8 @@ public partial class App : Application
 {
     public static ServiceProvider Services { get; private set; } = null!;
     public static MainWindow? MainWindowInstance { get; private set; }
+
+    private static SingleInstance? _singleInstance;
 
     public App()
     {
@@ -38,8 +44,51 @@ public partial class App : Application
                 // Best effort crash log
             }
         };
-        Services = AppHost.BuildServices();
+
+        string[] args = Environment.GetCommandLineArgs();
+        HangarLocalizer.InitializeFromEnvironmentAndSetting(PrivilegeService.ParseCommandLineOption(args, PrivilegeService.LangArgName));
+        var paths = new HangarPaths(
+            PrivilegeService.ParseCommandLineOption(args, PrivilegeService.RootArgName)
+            ?? Environment.GetEnvironmentVariable("HANGAR_ROOT"));
+        ExitUnlessFirstInstance(args, paths);
+        Services = AppHost.BuildServices(paths);
     }
+
+    /// <summary>Lets another process become the one instance for this root. UI thread only.</summary>
+    public static void ReleaseSingleInstance()
+    {
+        _singleInstance?.Dispose();
+        _singleInstance = null;
+    }
+
+    private static void ExitUnlessFirstInstance(string[] args, HangarPaths paths)
+    {
+        // This process was started by the user, so it may pass on the right to come to the front.
+        PInvoke.AllowSetForegroundWindow(uint.MaxValue);
+
+        int? replaced = int.TryParse(
+            PrivilegeService.ParseCommandLineOption(args, SingleInstance.ReplacesArgName),
+            CultureInfo.InvariantCulture,
+            out int processId) ? processId : null;
+        switch (SingleInstance.Claim(paths.RootDirectory, replaced, TimeSpan.FromSeconds(30), out _singleInstance))
+        {
+            case InstanceClaim.HandedOver:
+                Environment.Exit(0);
+                break;
+            case InstanceClaim.Unreachable:
+                ShowError(HangarLocalizer.Get("Startup.RunningElsewhere"));
+                Environment.Exit(1);
+                break;
+            case InstanceClaim.PreviousStillRunning:
+                ShowError(HangarLocalizer.Get("Startup.PreviousStillRunning"));
+                Environment.Exit(1);
+                break;
+        }
+    }
+
+    /// <summary>Works without a XAML window, which may not exist yet.</summary>
+    private static void ShowError(string message) =>
+        PInvoke.MessageBox(HWND.Null, message, "Hangar", MESSAGEBOX_STYLE.MB_ICONERROR | MESSAGEBOX_STYLE.MB_SETFOREGROUND);
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -64,5 +113,6 @@ public partial class App : Application
 
         MainWindowInstance = new MainWindow();
         MainWindowInstance.Activate();
+        _singleInstance!.Listen(() => MainWindowInstance.DispatcherQueue.TryEnqueue(MainWindowInstance.RestoreWindow));
     }
 }

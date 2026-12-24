@@ -8,12 +8,8 @@ namespace Hangar.App.Services;
 
 public static class AppHost
 {
-    public static ServiceProvider BuildServices()
+    public static ServiceProvider BuildServices(HangarPaths paths)
     {
-        string? cliRoot = PrivilegeService.ParseCommandLineOption(
-            Environment.GetCommandLineArgs(),
-            PrivilegeService.RootArgName);
-        var paths = new HangarPaths(cliRoot ?? Environment.GetEnvironmentVariable("HANGAR_ROOT"));
         paths.EnsureDirectoriesExist();
 
         var services = new ServiceCollection();

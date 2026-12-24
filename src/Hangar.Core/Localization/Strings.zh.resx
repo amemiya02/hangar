@@ -395,4 +395,10 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Settings.MirrorInvalid" xml:space="preserve"><value>镜像前缀必须是以 http 或 https 开头的完整地址。未保存任何更改。</value></data>
   <data name="Settings.ProxyIgnored" xml:space="preserve"><value>已保存的代理地址不可用，Hangar 当前未使用它。请更正后保存。</value></data>
   <data name="Settings.MirrorIgnored" xml:space="preserve"><value>已保存的镜像前缀不可用，Hangar 当前未使用它。请更正后保存。</value></data>
+
+  <!-- T9: app shell -->
+  <data name="Startup.RunningElsewhere" xml:space="preserve"><value>Hangar 已在运行，但 Windows 不允许本次启动打开它的窗口。Hangar 以管理员身份运行时会出现这种情况。请通过通知区域中的图标打开它。</value></data>
+  <data name="Startup.PreviousStillRunning" xml:space="preserve"><value>之前的 Hangar 窗口尚未关闭，因此未重新启动。请通过通知区域中的图标退出它，然后重新启动 Hangar。</value></data>
+  <data name="Tray.StillRunningTitle" xml:space="preserve"><value>Hangar 仍在运行</value></data>
+  <data name="Tray.StillRunningMessage" xml:space="preserve"><value>Hangar 会在后台检查更新。如需结束，请右键单击此图标并选择“退出 Hangar”。</value></data>
 </root>

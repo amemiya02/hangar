@@ -1,9 +1,11 @@
+using System.Globalization;
 using Hangar.App.Services;
 using Hangar.App.ViewModels;
 using Hangar.App.Views;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
+using Hangar.Core.Persistence;
 using Hangar.Core.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Windowing;
@@ -17,15 +19,19 @@ namespace Hangar.App;
 
 public sealed partial class MainWindow : Window
 {
+    private const string CloseNoticeShownKey = "close_notice_shown";
+
     private readonly SystemTrayService _trayService;
     private readonly DialogService _dialogService;
     private readonly SelfUpdateService _selfUpdateService;
     private readonly HangarPaths _paths;
+    private readonly HangarRepository _repository;
     private readonly UpdatesViewModel _updatesViewModel;
     private SelfUpdateCheckResult? _pendingAppUpdate;
     private string _currentPageTag = "catalog";
     private bool _postElevationResumeHandled;
     private bool _allowClose;
+    private bool _closeNoticeHandled;
 
     public LocalizationProvider Loc { get; } = LocalizationProvider.Instance;
     public bool IsElevated => PrivilegeService.IsCurrentProcessElevated();
@@ -45,6 +51,7 @@ public sealed partial class MainWindow : Window
         _dialogService = App.Services.GetRequiredService<DialogService>();
         _selfUpdateService = App.Services.GetRequiredService<SelfUpdateService>();
         _paths = App.Services.GetRequiredService<HangarPaths>();
+        _repository = App.Services.GetRequiredService<HangarRepository>();
         _updatesViewModel = App.Services.GetRequiredService<UpdatesViewModel>();
         _updatesViewModel.UpdateCountChanged += OnUpdateCountChanged;
 
@@ -71,6 +78,14 @@ public sealed partial class MainWindow : Window
         _trayService.ExitRequested += () => DispatcherQueue.TryEnqueue(ExitApplication);
         _trayService.CheckAppUpdateRequested += () => DispatcherQueue.TryEnqueue(() => _ = CheckForAppUpdateAsync(userInitiated: true));
         _trayService.RestartAsAdminRequested += () => DispatcherQueue.TryEnqueue(() => _ = TryRestartAsAdministrator());
+        _trayService.BalloonClicked += page => DispatcherQueue.TryEnqueue(() =>
+        {
+            RestoreWindow();
+            if (page is not null)
+            {
+                NavigateToTag(page);
+            }
+        });
         _trayService.UpdatesDiscovered += found => DispatcherQueue.TryEnqueue(() => ShowDiscoveredUpdates(found));
 
         HangarLocalizer.LanguageChanged += OnLanguageChanged;
@@ -114,6 +129,7 @@ public sealed partial class MainWindow : Window
             autoUpgradeWinGet: autoUpgradeWinGet,
             hangarRoot: _paths.RootDirectory,
             explicitLanguage: explicitCliLang);
+        args += string.Create(CultureInfo.InvariantCulture, $" {SingleInstance.ReplacesArgName} {Environment.ProcessId}");
 
         var result = PrivilegeService.TryRelaunchElevated(exePath, args, AppContext.BaseDirectory);
         if (result.Outcome == ElevationLaunchOutcome.Launched)
@@ -316,6 +332,30 @@ public sealed partial class MainWindow : Window
             // Keep background tray update monitor alive when user closes window.
             args.Cancel = true;
             AppWindow.Hide();
+            _ = ShowCloseNoticeOnceAsync();
+        }
+    }
+
+    /// <summary>Says, the first time ever, that closing the window does not end Hangar.</summary>
+    private async Task ShowCloseNoticeOnceAsync()
+    {
+        if (_closeNoticeHandled)
+        {
+            return;
+        }
+
+        _closeNoticeHandled = true;
+        try
+        {
+            if (await _repository.GetProviderSettingAsync(HangarLocalizer.SettingsProviderKey, CloseNoticeShownKey) is null)
+            {
+                _trayService.ShowBalloonNotification(HangarLocalizer.Get("Tray.StillRunningTitle"), HangarLocalizer.Get("Tray.StillRunningMessage"));
+                await _repository.SetProviderSettingAsync(HangarLocalizer.SettingsProviderKey, CloseNoticeShownKey, bool.TrueString);
+            }
+        }
+        catch
+        {
+            // The notice is not worth an error
         }
     }
 
@@ -337,10 +377,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void RestoreWindow()
+    public void RestoreWindow()
     {
         AppWindow.Show();
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+        {
+            presenter.Restore();
+        }
+
         Activate();
+        PInvoke.SetForegroundWindow(new HWND(WindowNative.GetWindowHandle(this)));
     }
 
     /// <summary>The badge follows the list, see <see cref="OnUpdateCountChanged"/>.</summary>
@@ -357,6 +403,7 @@ public sealed partial class MainWindow : Window
         HangarLocalizer.LanguageChanged -= OnLanguageChanged;
         _updatesViewModel.UpdateCountChanged -= OnUpdateCountChanged;
         _allowClose = true;
+        App.ReleaseSingleInstance();
         _trayService.Dispose();
         Close();
         Application.Current.Exit();

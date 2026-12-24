@@ -27,6 +27,11 @@ WM_CONTEXTMENU
 WM_COMMAND
 MENU_ITEM_FLAGS
 TRACK_POPUP_MENU_FLAGS
+NIN_BALLOONUSERCLICK
+RegisterWindowMessageW
+ChangeWindowMessageFilterEx
 
-// Main window
+// Main window and start-up
+AllowSetForegroundWindow
+MessageBoxW
 GetDpiForWindow

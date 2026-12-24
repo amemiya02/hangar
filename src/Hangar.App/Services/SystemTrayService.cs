@@ -28,6 +28,9 @@ public sealed class SystemTrayService : IDisposable
 
     private readonly PackageUpdateMonitor _packageUpdates;
     private HWND _hwnd;
+    private uint _taskbarCreatedMessage;
+    private string? _balloonPage;
+    private HICON _trayIcon;
     private HICON _customIcon;
     private SUBCLASSPROC? _subclassProc;
     private bool _iconAdded;
@@ -39,17 +42,20 @@ public sealed class SystemTrayService : IDisposable
     public event Action? CheckAppUpdateRequested;
     public event Action? RestartAsAdminRequested;
 
+    /// <summary>Raised with the page that the notification was about, if any.</summary>
+    public event Action<string?>? BalloonClicked;
+
     /// <summary>Raised on any thread after every check for package updates that the tray made.</summary>
     public event Action<ProviderResults<PackageUpdateInfo>>? UpdatesDiscovered;
 
     public SystemTrayService(PackageOrchestrator orchestrator)
     {
-        _packageUpdates = new PackageUpdateMonitor(orchestrator, found => UpdatesDiscovered?.Invoke(found), ShowBalloonNotification);
+        _packageUpdates = new PackageUpdateMonitor(orchestrator, found => UpdatesDiscovered?.Invoke(found), (title, message) => ShowBalloonNotification(title, message, "updates"));
     }
 
     public unsafe void Initialize(nint windowHandle)
     {
-        if (_iconAdded || windowHandle == nint.Zero)
+        if (!_hwnd.IsNull || windowHandle == nint.Zero)
         {
             return;
         }
@@ -58,7 +64,17 @@ public sealed class SystemTrayService : IDisposable
         _subclassProc = WindowSubclassCallback;
         PInvoke.SetWindowSubclass(_hwnd, _subclassProc, SubclassId, 0);
 
-        HICON trayIcon = LoadCustomTrayIcon();
+        // Explorer broadcasts this after it has started again; an elevated window has to let it in.
+        _taskbarCreatedMessage = PInvoke.RegisterWindowMessage("TaskbarCreated");
+        PInvoke.ChangeWindowMessageFilterEx(_hwnd, _taskbarCreatedMessage, WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
+
+        _trayIcon = LoadCustomTrayIcon();
+        AddIcon();
+        StartBackgroundUpdateMonitor(TimeSpan.FromHours(1));
+    }
+
+    private unsafe void AddIcon()
+    {
         var nid = new NOTIFYICONDATAW
         {
             cbSize = (uint)sizeof(NOTIFYICONDATAW),
@@ -66,16 +82,13 @@ public sealed class SystemTrayService : IDisposable
             uID = TrayIconId,
             uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
             uCallbackMessage = TrayCallbackMessage,
-            hIcon = trayIcon
+            hIcon = _trayIcon
         };
         CopyFixedString(HangarLocalizer.Get("Tray.Tooltip"), nid.szTip.AsSpan());
 
-        if (PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_ADD, in nid))
-        {
-            _iconAdded = true;
-        }
-
-        StartBackgroundUpdateMonitor(TimeSpan.FromHours(1));
+        // Adding fails while the icon is still there: the taskbar also announces itself after a change of scaling.
+        _iconAdded = PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_ADD, in nid)
+            || PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
     }
 
     public unsafe void RefreshLocalizedTooltip()
@@ -96,7 +109,8 @@ public sealed class SystemTrayService : IDisposable
         PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
     }
 
-    public unsafe void ShowBalloonNotification(string title, string message)
+    /// <param name="page">The page that a click on the notification opens.</param>
+    public unsafe void ShowBalloonNotification(string title, string message, string? page = null)
     {
         if (!_iconAdded)
         {
@@ -112,6 +126,7 @@ public sealed class SystemTrayService : IDisposable
             dwInfoFlags = NOTIFY_ICON_INFOTIP_FLAGS.NIIF_INFO
         };
 
+        _balloonPage = page;
         CopyFixedString(title, nid.szInfoTitle.AsSpan());
         CopyFixedString(message, nid.szInfo.AsSpan());
         PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
@@ -154,8 +169,17 @@ public sealed class SystemTrayService : IDisposable
             {
                 ShowContextMenu();
             }
+            else if (mouseMsg == PInvoke.NIN_BALLOONUSERCLICK)
+            {
+                BalloonClicked?.Invoke(_balloonPage);
+            }
 
             return new LRESULT(0);
+        }
+
+        if (uMsg == _taskbarCreatedMessage)
+        {
+            AddIcon();
         }
 
         if (uMsg == PInvoke.WM_COMMAND)
