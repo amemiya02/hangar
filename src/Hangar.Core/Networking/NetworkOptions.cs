@@ -26,6 +26,11 @@ public sealed record NetworkOptions
 
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// Longest wait for the next bytes of a download body before the attempt is abandoned and resumed.
+    /// </summary>
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
     public string ApplyMirror(string originalUrl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(originalUrl);

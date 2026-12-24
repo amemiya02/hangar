@@ -18,10 +18,13 @@ public sealed record ChecksumVerificationResult(
 /// <summary>
 /// Automatically discovers and parses release checksum assets (checksums.txt, SHA256SUMS, *.sha256, *.sha256sum)
 /// and enforces constant-time SHA-256 verification prior to archive extraction.
+/// Checksums always come from the origin: a download mirror must not vouch for its own archive.
 /// </summary>
-public sealed partial class ChecksumVerifier(HttpClient httpClient, NetworkOptions? networkOptions = null)
+public sealed partial class ChecksumVerifier
 {
-    private readonly NetworkOptions _networkOptions = networkOptions ?? new NetworkOptions();
+    private readonly HttpClient _httpClient;
+
+    public ChecksumVerifier(HttpClient httpClient, NetworkOptions? networkOptions = null) => _httpClient = httpClient;
 
     [GeneratedRegex(@"^(?<hash>[0-9a-fA-F]{64})\s+[\*\s]?(?<file>.+?)\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex GnuChecksumLineRegex();
@@ -60,20 +63,22 @@ public sealed partial class ChecksumVerifier(HttpClient httpClient, NetworkOptio
                     : $"SHA-256 MISMATCH for '{assetName}': expected {expected}, actual {actualNormalized}.");
         }
 
+        string? fetchError = null;
+
         // 2. Auto-discover sibling checksum assets in the release.
         if (siblingReleaseAssets is { Count: > 0 })
         {
             var candidates = FindOrderedChecksumAssets(assetName, siblingReleaseAssets);
             foreach (var csAsset in candidates)
             {
-                string url = _networkOptions.ApplyMirror(csAsset.DownloadUrl);
                 string content;
                 try
                 {
-                    content = await httpClient.GetStringAsync(url, cancellationToken);
+                    content = await _httpClient.GetStringAsync(csAsset.DownloadUrl, cancellationToken);
                 }
-                catch
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
+                    fetchError = $"Could not download checksum asset '{csAsset.Name}': {ex.Message}";
                     continue;
                 }
 
@@ -107,7 +112,7 @@ public sealed partial class ChecksumVerifier(HttpClient httpClient, NetworkOptio
             ExpectedSha256: null,
             ActualSha256: actualNormalized,
             ChecksumAssetName: null,
-            Message: $"No checksum asset found for '{assetName}'.");
+            Message: fetchError ?? $"No checksum asset found for '{assetName}'.");
     }
 
     public static IReadOnlyList<ReleaseAsset> FindOrderedChecksumAssets(

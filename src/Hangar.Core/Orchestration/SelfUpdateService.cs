@@ -43,6 +43,9 @@ public sealed class SelfUpdateService(
     AuditLogger auditLogger)
 {
     public const string DefaultRepository = "amemiya02/hangar";
+    private const string BackupDirectoryName = ".__hangar_prev";
+
+    private string StagingParentDirectory => Path.Combine(paths.CacheDirectory, "self-update");
 
     public static string GetCurrentVersion(Assembly? entryAssembly = null)
     {
@@ -107,8 +110,9 @@ public sealed class SelfUpdateService(
             ? AppContext.BaseDirectory
             : installDirectoryOverride);
 
-        string relaunchExe = string.IsNullOrWhiteSpace(relaunchExecutableOverride)
-            ? (Environment.ProcessPath ?? Path.Combine(installDir, "Hangar.App.exe"))
+        // Without an explicit target nothing is relaunched: the CLI is done once its files are replaced.
+        string? relaunchExe = string.IsNullOrWhiteSpace(relaunchExecutableOverride)
+            ? null
             : Path.GetFullPath(relaunchExecutableOverride);
 
         // 1. Download release archive using resumable downloader.
@@ -119,16 +123,10 @@ public sealed class SelfUpdateService(
         progress?.Report(new OperationProgress("download", $"Downloading Hangar v{checkResult.LatestVersion}..."));
         var dl = await downloader.DownloadAsync(checkResult.SelectedAsset.DownloadUrl, downloadPath, progress, cancellationToken);
 
-        // 2. Enforce SHA-256 verification against release checksum assets (abort immediately on mismatch).
+        // 2. Require a matching SHA-256 from the release API digest and/or SHA256SUMS before anything is unpacked or run.
         progress?.Report(new OperationProgress("verify", "Verifying SHA-256 checksum..."));
-        var csResult = await checksumVerifier.VerifyAsync(
-            checkResult.SelectedAsset.Name,
-            dl.Sha256Hex,
-            explicitExpectedSha256: null,
-            siblingReleaseAssets: checkResult.AllAssets,
-            cancellationToken);
-
-        if (csResult.MismatchDetected)
+        string? refusal = await VerifyArchiveAsync(checkResult, dl.Sha256Hex, requireChecksum, cancellationToken);
+        if (refusal is not null)
         {
             await auditLogger.RecordAsync(
                 "self_update",
@@ -137,19 +135,14 @@ public sealed class SelfUpdateService(
                 "Hangar",
                 checkResult.CurrentVersion,
                 checkResult.LatestVersion,
-                errorMessage: csResult.Message,
+                errorMessage: refusal,
                 cancellationToken: cancellationToken);
 
-            return new SelfUpdatePrepareResult(false, false, checkResult.LatestVersion, null, csResult.Message);
-        }
-
-        if (requireChecksum && !csResult.Verified)
-        {
-            return new SelfUpdatePrepareResult(false, false, checkResult.LatestVersion, null, "Checksum verification required, but no SHA256SUMS entry matched.");
+            return new SelfUpdatePrepareResult(false, false, checkResult.LatestVersion, null, refusal);
         }
 
         // 3. Extract verified release into isolated staging directory inside %LocalAppData%\Hangar\cache\self-update\.
-        string stagingRoot = Path.Combine(paths.CacheDirectory, "self-update", HangarPaths.SanitizeVersionSegment(checkResult.LatestVersion));
+        string stagingRoot = Path.Combine(StagingParentDirectory, HangarPaths.SanitizeVersionSegment(checkResult.LatestVersion));
         if (Directory.Exists(stagingRoot))
         {
             ReparsePointManager.SafeDeleteDirectory(stagingRoot);
@@ -164,34 +157,26 @@ public sealed class SelfUpdateService(
         // 4. Launch detached native updater worker from the staging copy of hangar.exe (or temp copy)
         //    so no file in installDir is locked while replacing binaries.
         string workerExe = ResolveUpdaterWorkerExecutable(stagingRoot, installDir);
-        progress?.Report(new OperationProgress("restart", $"Launching updater worker to apply v{checkResult.LatestVersion} and restart..."));
+        progress?.Report(new OperationProgress("restart", $"Launching updater worker to apply v{checkResult.LatestVersion}..."));
 
-        var psi = new ProcessStartInfo
-        {
-            FileName = workerExe,
-            WorkingDirectory = Path.GetTempPath(),
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        psi.ArgumentList.Add("self-update-apply");
-        psi.ArgumentList.Add("--pid");
-        psi.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-        psi.ArgumentList.Add("--source");
-        psi.ArgumentList.Add(stagingRoot);
-        psi.ArgumentList.Add("--target");
-        psi.ArgumentList.Add(installDir);
-        psi.ArgumentList.Add("--relaunch");
-        psi.ArgumentList.Add(relaunchExe);
-
+        var psi = BuildUpdaterWorkerStartInfo(
+            workerExe,
+            Environment.ProcessId,
+            stagingRoot,
+            installDir,
+            paths.RootDirectory,
+            relaunchExe,
+            PrivilegeService.ParseCommandLineOption(Environment.GetCommandLineArgs(), PrivilegeService.LangArgName));
         using var proc = Process.Start(psi);
         if (proc is null)
         {
             return new SelfUpdatePrepareResult(false, false, checkResult.LatestVersion, stagingRoot, "Failed to start self-update worker process.");
         }
 
+        // The files are replaced after this process exits; the worker records the final outcome.
         await auditLogger.RecordAsync(
             "self_update",
-            AuditOutcome.Success,
+            AuditOutcome.Deferred,
             PackageProviderKind.Portable,
             "Hangar",
             checkResult.CurrentVersion,
@@ -199,7 +184,7 @@ public sealed class SelfUpdateService(
             new Dictionary<string, string>
             {
                 ["sha256"] = dl.Sha256Hex,
-                ["checksum_verified"] = csResult.Verified.ToString(),
+                ["checksum_verified"] = bool.TrueString,
                 ["staging"] = stagingRoot
             },
             cancellationToken: cancellationToken);
@@ -209,13 +194,158 @@ public sealed class SelfUpdateService(
             RestartRequired: true,
             TargetVersion: checkResult.LatestVersion,
             StagingDirectory: stagingRoot,
-            Message: $"Hangar v{checkResult.LatestVersion} verified and staged. Restarting to complete update...");
+            Message: relaunchExe is null
+                ? $"Hangar v{checkResult.LatestVersion} verified and staged. The update completes in the background after this process exits."
+                : $"Hangar v{checkResult.LatestVersion} verified and staged. Restarting to complete update...");
+    }
+
+    /// <summary>
+    /// Returns why the archive must not be used, or null when a published SHA-256 vouches for it.
+    /// </summary>
+    private async Task<string?> VerifyArchiveAsync(
+        SelfUpdateCheckResult checkResult,
+        string sha256Hex,
+        bool requireChecksumFile,
+        CancellationToken cancellationToken)
+    {
+        const string digestPrefix = "sha256:";
+        var asset = checkResult.SelectedAsset!;
+        bool digestVerified = false;
+        if (asset.Digest?.StartsWith(digestPrefix, StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var digest = await checksumVerifier.VerifyAsync(
+                asset.Name,
+                sha256Hex,
+                explicitExpectedSha256: asset.Digest[digestPrefix.Length..],
+                cancellationToken: cancellationToken);
+            if (digest.MismatchDetected)
+            {
+                return digest.Message;
+            }
+
+            digestVerified = digest.Verified;
+        }
+
+        var checksums = await checksumVerifier.VerifyAsync(
+            asset.Name,
+            sha256Hex,
+            siblingReleaseAssets: checkResult.AllAssets,
+            cancellationToken: cancellationToken);
+        if (checksums.MismatchDetected)
+        {
+            return checksums.Message;
+        }
+
+        return checksums.Verified || (digestVerified && !requireChecksumFile)
+            ? null
+            : $"Hangar v{checkResult.LatestVersion} was not installed because its archive could not be verified: no matching SHA256SUMS entry{(requireChecksumFile ? string.Empty : " or release digest")}. {checksums.Message}";
+    }
+
+    /// <summary>
+    /// Builds the worker launch. The staged (newer) hangar.exe parses these arguments, so existing ones must not change;
+    /// --root and --lang are the CLI's global options.
+    /// </summary>
+    public static ProcessStartInfo BuildUpdaterWorkerStartInfo(
+        string workerExecutable,
+        int parentProcessId,
+        string stagingDirectory,
+        string installDirectory,
+        string hangarRoot,
+        string? relaunchExecutable,
+        string? explicitLanguage)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = workerExecutable,
+            WorkingDirectory = Path.GetTempPath(),
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("self-update-apply");
+        psi.ArgumentList.Add("--pid");
+        psi.ArgumentList.Add(parentProcessId.ToString(CultureInfo.InvariantCulture));
+        psi.ArgumentList.Add("--source");
+        psi.ArgumentList.Add(stagingDirectory);
+        psi.ArgumentList.Add("--target");
+        psi.ArgumentList.Add(installDirectory);
+        if (relaunchExecutable is not null)
+        {
+            psi.ArgumentList.Add("--relaunch");
+            psi.ArgumentList.Add(relaunchExecutable);
+        }
+
+        psi.ArgumentList.Add(PrivilegeService.RootArgName);
+        psi.ArgumentList.Add(hangarRoot);
+        if (explicitLanguage is not null)
+        {
+            psi.ArgumentList.Add(PrivilegeService.LangArgName);
+            psi.ArgumentList.Add(explicitLanguage);
+        }
+
+        return psi;
+    }
+
+    /// <summary>
+    /// Deletes staged releases up to the current version. A worker cannot delete the directory it runs from,
+    /// so this belongs at the next start; directories with a running executable are left for a later call.
+    /// </summary>
+    public int DeleteFinishedStagingDirectories(string? currentVersionOverride = null)
+    {
+        if (!Directory.Exists(StagingParentDirectory))
+        {
+            return 0;
+        }
+
+        string current = currentVersionOverride ?? GetCurrentVersion();
+        int deleted = 0;
+        foreach (string directory in Directory.GetDirectories(StagingParentDirectory))
+        {
+            string version = Path.GetFileName(directory);
+            if (!Version.TryParse(version.Split('-')[0], out _) || CompareSemVer(version, current) > 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (!ContainsRunningExecutable(directory))
+                {
+                    ReparsePointManager.SafeDeleteDirectory(directory);
+                    deleted++;
+                }
+            }
+            catch
+            {
+                // Best-effort staging cleanup; retried at the next start
+            }
+        }
+
+        return deleted;
+    }
+
+    private static bool ContainsRunningExecutable(string directory)
+    {
+        foreach (string executable in Directory.EnumerateFiles(directory, "*.exe"))
+        {
+            try
+            {
+                // Windows refuses write access to the image of a running process.
+                using var _ = new FileStream(executable, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
     /// Executed by the detached `hangar self-update-apply` worker process:
-    /// waits for the old Hangar process to exit, copies staged binaries into the install directory,
-    /// cleans up staging, and relaunches Hangar automatically.
+    /// waits for the old Hangar process to exit, replaces the installed files with the staged ones (all or nothing),
+    /// records the outcome, relaunches Hangar when requested and cleans up staging.
+    /// Returns 0 on success and 1 when the previous version was kept.
     /// </summary>
     public static async Task<int> ApplyStagedUpdateAsync(
         int waitForPid,
@@ -223,44 +353,42 @@ public sealed class SelfUpdateService(
         string targetInstallDir,
         string? relaunchExecutablePath = null,
         bool deleteStagingAfterCopy = true,
+        string? hangarRoot = null,
+        string? explicitLanguage = null,
+        TimeSpan? parentExitTimeout = null,
         CancellationToken cancellationToken = default)
     {
-        if (waitForPid > 0 && waitForPid != Environment.ProcessId)
+        string fullSource = Path.GetFullPath(sourceStagingDir);
+        string fullTarget = Path.GetFullPath(targetInstallDir);
+
+        if (!await WaitForParentExitAsync(waitForPid, parentExitTimeout ?? TimeSpan.FromSeconds(30), cancellationToken))
         {
-            try
-            {
-                using var parent = Process.GetProcessById(waitForPid);
-                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
-                try
-                {
-                    await parent.WaitForExitAsync(timeoutCts.Token);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    // Proceed after timeout
-                }
-            }
-            catch (ArgumentException)
-            {
-                // Process already exited
-            }
+            // Hangar is still open: relaunching would start a second instance.
+            await RecordApplyOutcomeAsync(hangarRoot, fullTarget, $"Hangar (process {waitForPid}) did not exit in time; no files were changed.");
+            return 1;
         }
 
         // Brief settle delay for Windows file handles / Defender scan locks to release cleanly.
         await Task.Delay(350, cancellationToken);
 
-        string fullSource = Path.GetFullPath(sourceStagingDir);
-        string fullTarget = Path.GetFullPath(targetInstallDir);
-        Directory.CreateDirectory(fullTarget);
+        string? error = null;
+        try
+        {
+            SwapInstalledFiles(fullSource, fullTarget, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
 
-        CopyDirectoryWithRetries(fullSource, fullTarget, cancellationToken);
+        await RecordApplyOutcomeAsync(hangarRoot, fullTarget, error);
 
         if (!string.IsNullOrWhiteSpace(relaunchExecutablePath) && File.Exists(relaunchExecutablePath))
         {
-            Process.Start(new ProcessStartInfo
+            using var _ = Process.Start(new ProcessStartInfo
             {
                 FileName = relaunchExecutablePath,
+                Arguments = PrivilegeService.BuildRelaunchArguments(hangarRoot: hangarRoot, explicitLanguage: explicitLanguage),
                 WorkingDirectory = Path.GetDirectoryName(relaunchExecutablePath) ?? fullTarget,
                 UseShellExecute = true
             });
@@ -283,7 +411,68 @@ public sealed class SelfUpdateService(
             }
         }
 
-        return 0;
+        return error is null ? 0 : 1;
+    }
+
+    private static async Task<bool> WaitForParentExitAsync(int parentProcessId, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (parentProcessId <= 0 || parentProcessId == Environment.ProcessId)
+        {
+            return true;
+        }
+
+        try
+        {
+            using var parent = Process.GetProcessById(parentProcessId);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(timeout);
+            await parent.WaitForExitAsync(timeoutCts.Token);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            // Process already exited
+            return true;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Records what really happened to the installed files. Never fails the update: the swap is already over.
+    /// </summary>
+    private static async Task RecordApplyOutcomeAsync(string? hangarRoot, string targetDir, string? error)
+    {
+        if (string.IsNullOrWhiteSpace(hangarRoot))
+        {
+            return;
+        }
+
+        try
+        {
+            var hangarPaths = new HangarPaths(hangarRoot);
+            if (!File.Exists(hangarPaths.DatabasePath))
+            {
+                return;
+            }
+
+            await using var database = new HangarDatabase(hangarPaths.DatabasePath);
+            using var audit = new AuditLogger(hangarPaths, new HangarRepository(database));
+            await audit.RecordAsync(
+                "self_update",
+                error is null ? AuditOutcome.Success : AuditOutcome.Failed,
+                PackageProviderKind.Portable,
+                "Hangar",
+                toVersion: NormalizeSemVer(GetCurrentVersion()),
+                details: new Dictionary<string, string> { ["target"] = targetDir },
+                errorMessage: error);
+        }
+        catch
+        {
+            // Best-effort audit
+        }
     }
 
     public static int CompareSemVer(string left, string right)
@@ -352,42 +541,147 @@ public sealed class SelfUpdateService(
         throw new FileNotFoundException("Unable to locate hangar.exe updater worker.", stagedCli);
     }
 
-    private static void CopyDirectoryWithRetries(string sourceDir, string targetDir, CancellationToken cancellationToken)
+    /// <summary>
+    /// Replaces the installed files with the staged ones. Existing files are renamed aside first, which also works for
+    /// running executables; if any file cannot be replaced, every change is undone and the exception is rethrown.
+    /// </summary>
+    private static void SwapInstalledFiles(string sourceDir, string targetDir, CancellationToken cancellationToken)
     {
-        foreach (string dirPath in Directory.EnumerateDirectories(sourceDir, "*", SearchOption.AllDirectories))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            string rel = Path.GetRelativePath(sourceDir, dirPath);
-            Directory.CreateDirectory(Path.Combine(targetDir, rel));
-        }
+        string backupRoot = Path.Combine(targetDir, BackupDirectoryName);
+        string backupDir = Path.Combine(backupRoot, Guid.NewGuid().ToString("N"));
+        var createdDirectories = new List<string>();
+        var replacedFiles = new List<(string Installed, string? Backup)>();
 
-        foreach (string filePath in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            string rel = Path.GetRelativePath(sourceDir, filePath);
-            string destPath = Path.Combine(targetDir, rel);
-            string? parent = Path.GetDirectoryName(destPath);
-            if (!string.IsNullOrEmpty(parent))
+            CreateDirectoryTracked(targetDir, createdDirectories);
+            foreach (string stagedFile in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
             {
-                Directory.CreateDirectory(parent);
+                cancellationToken.ThrowIfCancellationRequested();
+                string relativePath = Path.GetRelativePath(sourceDir, stagedFile);
+                string installed = Path.Combine(targetDir, relativePath);
+                CreateDirectoryTracked(Path.GetDirectoryName(installed)!, createdDirectories);
+
+                string? backup = null;
+                if (File.Exists(installed))
+                {
+                    backup = Path.Combine(backupDir, relativePath);
+                    Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                    RunWithRetries(() => File.Move(installed, backup), installed);
+                }
+
+                replacedFiles.Add((installed, backup));
+                RunWithRetries(() => File.Copy(stagedFile, installed, overwrite: true), installed);
+            }
+        }
+        catch (Exception ex)
+        {
+            var notRestored = RestoreInstalledFiles(replacedFiles, createdDirectories);
+            if (notRestored.Count > 0)
+            {
+                throw new IOException(
+                    $"{ex.Message} These files could not be restored: {string.Join(", ", notRestored)}. The originals are in '{backupDir}'.",
+                    ex);
             }
 
-            const int maxAttempts = 8;
-            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            DeleteBackup(backupDir);
+            if (Directory.Exists(backupRoot) && !Directory.EnumerateFileSystemEntries(backupRoot).Any())
             {
-                try
+                DeleteBackup(backupRoot);
+            }
+
+            throw;
+        }
+
+        // Images that are still running cannot be deleted; the next update removes them.
+        DeleteBackup(backupRoot);
+    }
+
+    private static List<string> RestoreInstalledFiles(
+        List<(string Installed, string? Backup)> replacedFiles,
+        List<string> createdDirectories)
+    {
+        var notRestored = new List<string>();
+        foreach (var (installed, backup) in Enumerable.Reverse(replacedFiles))
+        {
+            try
+            {
+                if (backup is not null)
                 {
-                    File.Copy(filePath, destPath, overwrite: true);
-                    break;
+                    RunWithRetries(() => File.Move(backup, installed, overwrite: true), installed);
                 }
-                catch (IOException) when (attempt < maxAttempts)
+                else
                 {
-                    Thread.Sleep(250 * attempt);
+                    RunWithRetries(() => File.Delete(installed), installed);
                 }
-                catch (UnauthorizedAccessException) when (attempt < maxAttempts)
+            }
+            catch (IOException)
+            {
+                notRestored.Add(installed);
+            }
+        }
+
+        foreach (string directory in Enumerable.Reverse(createdDirectories))
+        {
+            try
+            {
+                Directory.Delete(directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // An empty directory left behind is harmless.
+            }
+        }
+
+        return notRestored;
+    }
+
+    private static void CreateDirectoryTracked(string directory, List<string> createdDirectories)
+    {
+        if (Directory.Exists(directory))
+        {
+            return;
+        }
+
+        if (Path.GetDirectoryName(directory) is { } parent)
+        {
+            CreateDirectoryTracked(parent, createdDirectories);
+        }
+
+        Directory.CreateDirectory(directory);
+        createdDirectories.Add(directory);
+    }
+
+    private static void DeleteBackup(string directory)
+    {
+        try
+        {
+            ReparsePointManager.SafeDeleteDirectory(directory);
+        }
+        catch
+        {
+            // Best effort
+        }
+    }
+
+    private static void RunWithRetries(Action fileOperation, string path)
+    {
+        const int maxAttempts = 8;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                fileOperation();
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == maxAttempts)
                 {
-                    Thread.Sleep(250 * attempt);
+                    throw new IOException($"Could not replace '{path}': {ex.Message}", ex);
                 }
+
+                Thread.Sleep(250 * attempt);
             }
         }
     }
