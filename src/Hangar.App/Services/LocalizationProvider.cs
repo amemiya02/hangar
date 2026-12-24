@@ -155,4 +155,5 @@ public sealed class LocalizationProvider : ObservableObject
     public string InstalledUpdateWaiting => HangarLocalizer.Get("Installed.UpdateWaiting");
     public string InstalledFinishUpdate => HangarLocalizer.Get("Installed.FinishUpdate");
     public string InstalledActiveVersion => HangarLocalizer.Get("Installed.ActiveVersion");
+    public string SettingsGitLabHostHeader => HangarLocalizer.Get("Settings.GitLabHostHeader");
 }

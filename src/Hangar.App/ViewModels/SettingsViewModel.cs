@@ -3,10 +3,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
+using Hangar.Core.Networking;
 using Hangar.Core.Orchestration;
 using Hangar.Core.Persistence;
 using Hangar.Core.Runtime;
 using Hangar.Core.Security;
+using Hangar.Providers.Portable;
 
 namespace Hangar.App.ViewModels;
 
@@ -20,6 +22,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly IShellService _shell;
     private SelfUpdateCheckResult? _lastAppUpdateCheck;
     private bool _suppressLanguageChange;
+    private IReadOnlyList<string> _ignoredSettings;
 
     [ObservableProperty] public partial string HangarRoot { get; set; }
     [ObservableProperty] public partial string CustomPortableDirInput { get; set; } = string.Empty;
@@ -32,6 +35,16 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty] public partial string GitLabTokenStatus { get; set; } = string.Empty;
     [ObservableProperty] public partial string GitHubTokenInput { get; set; } = string.Empty;
     [ObservableProperty] public partial string GitLabTokenInput { get; set; } = string.Empty;
+
+    /// <summary>The server the GitLab token is for; empty for gitlab.com.</summary>
+    [ObservableProperty] public partial string GitLabHost { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNetworkError))]
+    public partial string NetworkError { get; private set; } = string.Empty;
+
+    public bool HasNetworkError => NetworkError.Length > 0;
+
     [ObservableProperty] public partial string ProxyUrl { get; set; } = string.Empty;
     [ObservableProperty] public partial string MirrorPrefix { get; set; } = string.Empty;
     [ObservableProperty] public partial string DefenderStatusText { get; set; } = string.Empty;
@@ -50,6 +63,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         DefenderScanner defenderScanner,
         SelfUpdateService selfUpdateService,
         IShellService shell,
+        NetworkOptions networkOptions,
         PackageOperations operations,
         AuditLogger auditLogger)
         : base(operations, auditLogger)
@@ -60,6 +74,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         _defenderScanner = defenderScanner;
         _selfUpdateService = selfUpdateService;
         _shell = shell;
+        _ignoredSettings = networkOptions.IgnoredSettings;
         HangarRoot = paths.RootDirectory;
         CustomPortableDirInput = paths.HasCustomAppsDirectory ? paths.AppsDirectory : string.Empty;
 
@@ -76,6 +91,8 @@ public sealed partial class SettingsViewModel : PageViewModel
 
         _ = RunAsync("Settings.StatusFailed", () => ApplyLanguagePreferenceAsync(value.Value));
     }
+
+    partial void OnGitLabHostChanged(string value) => ShowGitLabTokenStatus();
 
     private async Task ApplyLanguagePreferenceAsync(string languageCode)
     {
@@ -118,9 +135,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         GitHubTokenStatus = _tokens.Contains(CredentialVaultService.GitHubTargetName)
             ? HangarLocalizer.Get("Settings.TokenConfigured")
             : HangarLocalizer.Get("Settings.TokenAnonymous");
-        GitLabTokenStatus = _tokens.Contains(CredentialVaultService.GitLabTargetName)
-            ? HangarLocalizer.Get("Settings.TokenConfigured")
-            : HangarLocalizer.Get("Settings.TokenAnonymous");
+        ShowGitLabTokenStatus();
+        ShowIgnoredSettings();
         DefenderStatusText = _defenderScanner.ResolveMpCmdRunPath() ?? HangarLocalizer.Get("Common.Unavailable");
         PrivilegeStatusText = HangarLocalizer.Get(IsElevated ? "Privilege.StatusElevated" : "Privilege.StatusStandard");
 
@@ -128,6 +144,31 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             StatusText = HangarLocalizer.Get("Settings.StatusInitial");
         }
+    }
+
+    private void ShowIgnoredSettings() => WarningText = string.Join(
+        Environment.NewLine,
+        _ignoredSettings.Select(key => HangarLocalizer.Get(
+            key == NetworkSettings.ProxyUrlKey ? "Settings.ProxyIgnored" : "Settings.MirrorIgnored")));
+
+    private void ShowGitLabTokenStatus() => GitLabTokenStatus = ResolveGitLabServer() is { } server
+        ? $"{server.Host}: {HangarLocalizer.Get(_tokens.Contains(server.TokenTarget) ? "Settings.TokenConfigured" : "Settings.TokenAnonymous")}"
+        : HangarLocalizer.Get("Settings.GitLabHostInvalid");
+
+    /// <summary>Accepts a host name or any https address on the server; null when Hangar would never send a token there.</summary>
+    private (string Host, string TokenTarget)? ResolveGitLabServer()
+    {
+        string input = GitLabHost.Trim();
+        if (input.Length == 0)
+        {
+            input = "gitlab.com";
+        }
+
+        return Uri.TryCreate(input.Contains("://", StringComparison.Ordinal) ? input : $"https://{input}", UriKind.Absolute, out var uri) &&
+            uri.Host.Length > 0 &&
+            GitLabReleaseClient.ResolveTokenTarget(uri) is { } target
+                ? (uri.Host, target)
+                : null;
     }
 
     private static string DescribeAppUpdate(SelfUpdateCheckResult check) => check.IsUpdateAvailable
@@ -199,8 +240,8 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         RefreshLocalizedLabels(resetStatuses: false);
 
-        ProxyUrl = await _repository.GetProviderSettingAsync("network", "proxy_url") ?? string.Empty;
-        MirrorPrefix = await _repository.GetProviderSettingAsync("network", "mirror_prefix") ?? string.Empty;
+        ProxyUrl = await _repository.GetProviderSettingAsync(NetworkSettings.ProviderKey, NetworkSettings.ProxyUrlKey) ?? string.Empty;
+        MirrorPrefix = await _repository.GetProviderSettingAsync(NetworkSettings.ProviderKey, NetworkSettings.MirrorPrefixKey) ?? string.Empty;
         CustomPortableDirInput = await _repository.GetProviderSettingAsync(
             HangarPaths.SettingsProviderKey,
             HangarPaths.SettingsAppsDirectoryKey) ?? string.Empty;
@@ -243,7 +284,13 @@ public sealed partial class SettingsViewModel : PageViewModel
             return;
         }
 
-        _tokens.Store(CredentialVaultService.GitLabTargetName, GitLabTokenInput.Trim());
+        if (ResolveGitLabServer() is not { } server)
+        {
+            StatusText = HangarLocalizer.Get("Settings.GitLabHostInvalid");
+            return;
+        }
+
+        _tokens.Store(server.TokenTarget, GitLabTokenInput.Trim());
         GitLabTokenInput = string.Empty;
         StatusText = HangarLocalizer.Get("Settings.StatusSavedGitLabToken");
         await LoadSettingsAsync();
@@ -252,7 +299,13 @@ public sealed partial class SettingsViewModel : PageViewModel
     [RelayCommand]
     private Task DeleteGitLabTokenAsync() => RunAsync("Settings.StatusFailed", async () =>
     {
-        _tokens.Delete(CredentialVaultService.GitLabTargetName);
+        if (ResolveGitLabServer() is not { } server)
+        {
+            StatusText = HangarLocalizer.Get("Settings.GitLabHostInvalid");
+            return;
+        }
+
+        _tokens.Delete(server.TokenTarget);
         StatusText = HangarLocalizer.Get("Settings.StatusRemovedGitLabToken");
         await LoadSettingsAsync();
     });
@@ -260,8 +313,29 @@ public sealed partial class SettingsViewModel : PageViewModel
     [RelayCommand]
     private Task SaveNetworkSettingsAsync() => RunAsync("Settings.StatusFailed", async () =>
     {
-        await _repository.SetProviderSettingAsync("network", "proxy_url", ProxyUrl.Trim());
-        await _repository.SetProviderSettingAsync("network", "mirror_prefix", MirrorPrefix.Trim());
+        string proxyUrl = ProxyUrl.Trim();
+        string mirrorPrefix = MirrorPrefix.Trim();
+        var errors = new List<string>();
+        if (proxyUrl.Length > 0 && !NetworkSettings.IsValidProxyUrl(proxyUrl))
+        {
+            errors.Add(HangarLocalizer.Get("Settings.ProxyInvalid"));
+        }
+
+        if (mirrorPrefix.Length > 0 && !NetworkSettings.IsValidMirrorPrefix(mirrorPrefix))
+        {
+            errors.Add(HangarLocalizer.Get("Settings.MirrorInvalid"));
+        }
+
+        NetworkError = string.Join(Environment.NewLine, errors);
+        if (HasNetworkError)
+        {
+            return;
+        }
+
+        await _repository.SetProviderSettingAsync(NetworkSettings.ProviderKey, NetworkSettings.ProxyUrlKey, proxyUrl);
+        await _repository.SetProviderSettingAsync(NetworkSettings.ProviderKey, NetworkSettings.MirrorPrefixKey, mirrorPrefix);
+        _ignoredSettings = [];
+        ShowIgnoredSettings();
         StatusText = HangarLocalizer.Get("Settings.StatusSavedNetwork");
     });
 

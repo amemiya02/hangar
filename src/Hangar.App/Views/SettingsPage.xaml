@@ -116,7 +116,8 @@
                         <Button Grid.Column="2" Content="{x:Bind Loc.CommonDelete, Mode=OneWay}" Command="{x:Bind ViewModel.DeleteGitHubTokenCommand}" />
                     </Grid>
 
-                    <TextBlock Text="{x:Bind ViewModel.GitLabTokenStatus, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBox Header="{x:Bind Loc.SettingsGitLabHostHeader, Mode=OneWay}" PlaceholderText="gitlab.com" Text="{x:Bind ViewModel.GitLabHost, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="{x:Bind ViewModel.GitLabTokenStatus, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -135,11 +136,13 @@
                     <TextBlock Text="{x:Bind Loc.SettingsNetworkCardTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <TextBox Header="{x:Bind Loc.SettingsProxyHeader, Mode=OneWay}" PlaceholderText="http://127.0.0.1:7890 or socks5://127.0.0.1:1080" Text="{x:Bind ViewModel.ProxyUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBox Header="{x:Bind Loc.SettingsMirrorHeader, Mode=OneWay}" PlaceholderText="https://mirror.example.com/" Text="{x:Bind ViewModel.MirrorPrefix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <InfoBar IsOpen="True" IsClosable="False" Severity="Warning" Message="{x:Bind ViewModel.WarningText, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasWarning, Mode=OneWay}" />
+                    <InfoBar IsOpen="True" IsClosable="False" Severity="Error" Message="{x:Bind ViewModel.NetworkError, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasNetworkError, Mode=OneWay}" />
                     <Button Content="{x:Bind Loc.SettingsSaveNetworkButton, Mode=OneWay}" Command="{x:Bind ViewModel.SaveNetworkSettingsCommand}" />
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap" />
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="8">

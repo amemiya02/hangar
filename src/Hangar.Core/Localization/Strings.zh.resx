@@ -211,9 +211,9 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Settings.StatusInitial" xml:space="preserve"><value>所有令牌仅存储于 Windows 凭据管理器（CredWriteW/CredReadW）。</value></data>
   <data name="Settings.StatusSavedGitHubToken" xml:space="preserve"><value>已将 GitHub 令牌保存至 Windows 凭据管理器。</value></data>
   <data name="Settings.StatusRemovedGitHubToken" xml:space="preserve"><value>已从 Windows 凭据管理器移除 GitHub 令牌。</value></data>
-  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>已将 GitLab 令牌保存至 Windows 凭据管理器。</value></data>
-  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>已从 Windows 凭据管理器移除 GitLab 令牌。</value></data>
-  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>已保存网络代理与镜像前缀设置。</value></data>
+  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>已将此 GitLab 服务器的令牌保存至 Windows 凭据管理器。</value></data>
+  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>已从 Windows 凭据管理器移除此 GitLab 服务器的令牌。</value></data>
+  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>已保存网络设置，重启 Hangar 后生效。</value></data>
   <data name="Settings.StatusPathAdded" xml:space="preserve"><value>已将 {0} 添加至用户 PATH 并广播 WM_SETTINGCHANGE。</value></data>
   <data name="Settings.StatusPathAlreadySet" xml:space="preserve"><value>{0} 已配置于用户 PATH 中。</value></data>
 
@@ -389,4 +389,10 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Installed.UpdateWaiting" xml:space="preserve"><value>更新待完成</value></data>
   <data name="Installed.FinishUpdate" xml:space="preserve"><value>完成更新</value></data>
   <data name="Installed.ActiveVersion" xml:space="preserve"><value>当前版本</value></data>
+  <data name="Settings.GitLabHostHeader" xml:space="preserve"><value>GitLab 服务器（留空表示 gitlab.com）。令牌只会发送到其对应的服务器。</value></data>
+  <data name="Settings.GitLabHostInvalid" xml:space="preserve"><value>请输入 GitLab 服务器的主机名，例如 gitlab.example.com。Hangar 仅通过 https 发送令牌。</value></data>
+  <data name="Settings.ProxyInvalid" xml:space="preserve"><value>代理必须是以 http、https、socks4、socks4a 或 socks5 开头的完整地址，例如 http://127.0.0.1:7890。未保存任何更改。</value></data>
+  <data name="Settings.MirrorInvalid" xml:space="preserve"><value>镜像前缀必须是以 http 或 https 开头的完整地址。未保存任何更改。</value></data>
+  <data name="Settings.ProxyIgnored" xml:space="preserve"><value>已保存的代理地址不可用，Hangar 当前未使用它。请更正后保存。</value></data>
+  <data name="Settings.MirrorIgnored" xml:space="preserve"><value>已保存的镜像前缀不可用，Hangar 当前未使用它。请更正后保存。</value></data>
 </root>

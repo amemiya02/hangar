@@ -211,9 +211,9 @@ Would you like to retry with the installer's interactive UI?</value></data>
   <data name="Settings.StatusInitial" xml:space="preserve"><value>Tokens are stored exclusively in Windows Credential Manager (CredWriteW/CredReadW).</value></data>
   <data name="Settings.StatusSavedGitHubToken" xml:space="preserve"><value>Saved GitHub token to Windows Credential Manager.</value></data>
   <data name="Settings.StatusRemovedGitHubToken" xml:space="preserve"><value>Removed GitHub token from Windows Credential Manager.</value></data>
-  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>Saved GitLab token to Windows Credential Manager.</value></data>
-  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>Removed GitLab token from Windows Credential Manager.</value></data>
-  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>Saved network proxy and mirror prefix settings.</value></data>
+  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>Saved the token for this GitLab server to Windows Credential Manager.</value></data>
+  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>Removed the token for this GitLab server from Windows Credential Manager.</value></data>
+  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>Saved the network settings. Restart Hangar to use them.</value></data>
   <data name="Settings.StatusPathAdded" xml:space="preserve"><value>Added {0} to user PATH and broadcast WM_SETTINGCHANGE.</value></data>
   <data name="Settings.StatusPathAlreadySet" xml:space="preserve"><value>{0} is already configured in user PATH.</value></data>
 
@@ -389,4 +389,10 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Installed.UpdateWaiting" xml:space="preserve"><value>Update waiting</value></data>
   <data name="Installed.FinishUpdate" xml:space="preserve"><value>Finish update</value></data>
   <data name="Installed.ActiveVersion" xml:space="preserve"><value>Active</value></data>
+  <data name="Settings.GitLabHostHeader" xml:space="preserve"><value>GitLab server (blank for gitlab.com). A token goes only to the server it is stored for.</value></data>
+  <data name="Settings.GitLabHostInvalid" xml:space="preserve"><value>Enter the host name of a GitLab server, for example gitlab.example.com. Hangar sends tokens only over https.</value></data>
+  <data name="Settings.ProxyInvalid" xml:space="preserve"><value>The proxy must be a full address that starts with http, https, socks4, socks4a or socks5, for example http://127.0.0.1:7890. Nothing was saved.</value></data>
+  <data name="Settings.MirrorInvalid" xml:space="preserve"><value>The mirror prefix must be a full address that starts with http or https. Nothing was saved.</value></data>
+  <data name="Settings.ProxyIgnored" xml:space="preserve"><value>The saved proxy address is not usable, so Hangar runs without it. Correct it and save.</value></data>
+  <data name="Settings.MirrorIgnored" xml:space="preserve"><value>The saved mirror prefix is not usable, so Hangar runs without it. Correct it and save.</value></data>
 </root>
