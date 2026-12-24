@@ -269,6 +269,30 @@ Would you like to retry with the installer's interactive UI?</value></data>
   <data name="Cli.VerifyMatch" xml:space="preserve"><value>MATCH</value></data>
   <data name="Cli.VerifyMismatch" xml:space="preserve"><value>MISMATCH (expected {0})</value></data>
   <data name="Cli.VerifyDefender" xml:space="preserve"><value>Defender:     {0} — {1}</value></data>
+  <data name="Cli.Error" xml:space="preserve"><value>Error: {0}</value></data>
+  <data name="Cli.Warning" xml:space="preserve"><value>Warning: {0}</value></data>
+  <data name="Cli.Cancelled" xml:space="preserve"><value>Cancelled.</value></data>
+  <data name="Cli.InvalidOptionValue" xml:space="preserve"><value>'{0}' is not a valid value for {1}. Use {2}.</value></data>
+  <data name="Cli.InvalidShim" xml:space="preserve"><value>Invalid shim '{0}'. Use name=relative\path.exe, or name=relative\path.exe:gui for a windowed app.</value></data>
+  <data name="Cli.NetworkSettingIgnored" xml:space="preserve"><value>the saved network setting '{0}' is not usable and was ignored.</value></data>
+  <data name="Cli.UpdatesIncomplete" xml:space="preserve"><value>No updates were found, but not everything could be checked.</value></data>
+  <data name="Cli.BucketNotSynced" xml:space="preserve"><value>Scoop bucket '{0}' was not updated: git pull failed or it is not a Git clone.</value></data>
+  <data name="Cli.UpgradeUsage" xml:space="preserve"><value>Give either a package id or --all. --version works only with a package id.</value></data>
+  <data name="Cli.UpgradeAllNotElevated" xml:space="preserve"><value>not running as administrator, so Windows may ask for permission for each WinGet package.</value></data>
+  <data name="Cli.UpgradeAllSummary" xml:space="preserve"><value>Upgraded: {0}, not completed: {1}, pinned and skipped: {2}.</value></data>
+  <data name="Cli.UpgradeDone" xml:space="preserve"><value>Upgraded.</value></data>
+  <data name="Cli.UpgradeFailed" xml:space="preserve"><value>Failed.</value></data>
+  <data name="Cli.ExportLocalOnly" xml:space="preserve"><value>not exported, because no repository or URL is known to install them from: {0}</value></data>
+  <data name="Cli.ExportOverrideArgs" xml:space="preserve"><value>Note: Hangar does not record override_args. Add them to the exported file by hand if a WinGet package needs them.</value></data>
+  <data name="Cli.ManifestUnknownKeys" xml:space="preserve"><value>ignored unknown keys in hangar.toml: {0}</value></data>
+  <data name="Cli.TokenPrompt" xml:space="preserve"><value>Token for {0} (not shown): </value></data>
+  <data name="Cli.TokenEmpty" xml:space="preserve"><value>No token was given. Type it at the prompt or pipe it in.</value></data>
+  <data name="Cli.DoctorShimsPath" xml:space="preserve"><value>Shims on PATH:     {0} ({1})</value></data>
+  <data name="Cli.ShimsPathActive" xml:space="preserve"><value>yes</value></data>
+  <data name="Cli.ShimsPathNeedsNewTerminal" xml:space="preserve"><value>yes, but only in terminals opened from now on</value></data>
+  <data name="Cli.ShimsPathMissing" xml:space="preserve"><value>no; run 'hangar path ensure'</value></data>
+  <data name="Cli.ShimsPathMissingCustomRoot" xml:space="preserve"><value>no</value></data>
+  <data name="Cli.ShimsPathHint" xml:space="preserve"><value>The new commands are in {0}. On PATH: {1}.</value></data>
 
   <!-- On-Demand UAC Elevation -->
   <data name="Privilege.AdminBadge" xml:space="preserve"><value>Administrator</value></data>

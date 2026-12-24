@@ -269,6 +269,30 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Cli.VerifyMatch" xml:space="preserve"><value>匹配 (MATCH)</value></data>
   <data name="Cli.VerifyMismatch" xml:space="preserve"><value>不匹配 (MISMATCH，期望 {0})</value></data>
   <data name="Cli.VerifyDefender" xml:space="preserve"><value>Defender：    {0} — {1}</value></data>
+  <data name="Cli.Error" xml:space="preserve"><value>错误：{0}</value></data>
+  <data name="Cli.Warning" xml:space="preserve"><value>警告：{0}</value></data>
+  <data name="Cli.Cancelled" xml:space="preserve"><value>已取消。</value></data>
+  <data name="Cli.InvalidOptionValue" xml:space="preserve"><value>“{0}”不是 {1} 的有效值。可选值：{2}。</value></data>
+  <data name="Cli.InvalidShim" xml:space="preserve"><value>无效的 Shim“{0}”。格式为 name=relative\path.exe，图形界面程序使用 name=relative\path.exe:gui。</value></data>
+  <data name="Cli.NetworkSettingIgnored" xml:space="preserve"><value>已保存的网络设置“{0}”不可用，已忽略。</value></data>
+  <data name="Cli.UpdatesIncomplete" xml:space="preserve"><value>未发现更新，但并非所有软件包都能完成检查。</value></data>
+  <data name="Cli.BucketNotSynced" xml:space="preserve"><value>Scoop 仓库“{0}”未更新：git pull 失败，或它不是 Git 克隆。</value></data>
+  <data name="Cli.UpgradeUsage" xml:space="preserve"><value>请指定一个软件包 ID 或 --all，二者择一。--version 只能与软件包 ID 一起使用。</value></data>
+  <data name="Cli.UpgradeAllNotElevated" xml:space="preserve"><value>当前不是管理员身份，Windows 可能会为每个 WinGet 软件包分别请求授权。</value></data>
+  <data name="Cli.UpgradeAllSummary" xml:space="preserve"><value>已升级：{0}，未完成：{1}，已固定并跳过：{2}。</value></data>
+  <data name="Cli.UpgradeDone" xml:space="preserve"><value>已升级。</value></data>
+  <data name="Cli.UpgradeFailed" xml:space="preserve"><value>失败。</value></data>
+  <data name="Cli.ExportLocalOnly" xml:space="preserve"><value>以下应用没有可用于安装的仓库或 URL，未导出：{0}</value></data>
+  <data name="Cli.ExportOverrideArgs" xml:space="preserve"><value>注意：Hangar 不记录 override_args。如果某个 WinGet 软件包需要它，请手动添加到导出的文件中。</value></data>
+  <data name="Cli.ManifestUnknownKeys" xml:space="preserve"><value>已忽略 hangar.toml 中的未知键：{0}</value></data>
+  <data name="Cli.TokenPrompt" xml:space="preserve"><value>{0} 的令牌（输入不显示）：</value></data>
+  <data name="Cli.TokenEmpty" xml:space="preserve"><value>未提供令牌。请在提示处输入，或通过管道传入。</value></data>
+  <data name="Cli.DoctorShimsPath" xml:space="preserve"><value>Shims 在 PATH 中：{0}（{1}）</value></data>
+  <data name="Cli.ShimsPathActive" xml:space="preserve"><value>是</value></data>
+  <data name="Cli.ShimsPathNeedsNewTerminal" xml:space="preserve"><value>是，但仅对新打开的终端生效</value></data>
+  <data name="Cli.ShimsPathMissing" xml:space="preserve"><value>否；请运行“hangar path ensure”</value></data>
+  <data name="Cli.ShimsPathMissingCustomRoot" xml:space="preserve"><value>否</value></data>
+  <data name="Cli.ShimsPathHint" xml:space="preserve"><value>新命令位于 {0}。是否在 PATH 中：{1}。</value></data>
 
   <!-- On-Demand UAC Elevation -->
   <data name="Privilege.AdminBadge" xml:space="preserve"><value>管理员模式</value></data>
