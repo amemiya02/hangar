@@ -68,6 +68,12 @@
                             Command="{x:Bind ViewModel.ReScoreLastReleaseCommand}" />
                     </Grid>
 
+                    <TextBlock
+                        Text="{x:Bind ViewModel.RuleError, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.HasRuleError, Mode=OneWay}"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        TextWrapping="Wrap" />
+
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -93,13 +99,18 @@
                         <Button
                             Content="{x:Bind Loc.PortableInstallButton, Mode=OneWay}"
                             Style="{StaticResource AccentButtonStyle}"
+                            IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}"
                             Command="{x:Bind ViewModel.InstallPortableCommand}" />
                     </StackPanel>
 
-                    <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
                         <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="18" Height="18" />
-                        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -216,6 +227,7 @@
                             VerticalAlignment="Bottom"
                             Style="{StaticResource AccentButtonStyle}"
                             Content="{x:Bind Loc.PortableAdoptButton, Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}"
                             Command="{x:Bind ViewModel.AdoptLocalFolderCommand}" />
                     </Grid>
 

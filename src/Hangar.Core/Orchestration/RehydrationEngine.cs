@@ -73,9 +73,22 @@ public sealed class RehydrationEngine(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(desired);
-        var totalSw = Stopwatch.StartNew();
-
         var plan = await PlanAsync(desired, includeLiveExternalProviders, cancellationToken);
+        return await ApplyPlanAsync(desired, plan, confirmedMotwRemoval, maxRetries, progress, cancellationToken);
+    }
+
+    /// <summary>Carries out exactly the actions of <paramref name="plan"/>, which the user has seen and confirmed.</summary>
+    public async Task<RehydrationSummary> ApplyPlanAsync(
+        HangarManifest desired,
+        RehydrationPlan plan,
+        bool confirmedMotwRemoval = false,
+        int maxRetries = 2,
+        IProgress<RehydrationProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+        ArgumentNullException.ThrowIfNull(plan);
+        var totalSw = Stopwatch.StartNew();
         if (desired.UnknownKeys.Count > 0)
         {
             progress?.Report(new RehydrationProgress(
@@ -371,7 +384,8 @@ public sealed class RehydrationEngine(
             UpdatedAtUtc = DateTimeOffset.UtcNow
         }, cancellationToken);
 
-        string? adoptedFolder = await IsAdoptedAsync(pkg, cancellationToken) ? pkg.InstallDir : null;
+        var history = await repository.GetVersionHistoryAsync(pkg.Id, cancellationToken);
+        string? adoptedFolder = PackageOrchestrator.IsAdopted(pkg, history) ? pkg.InstallDir : null;
         await shimManager.RemoveShimsForPackageAsync(pkg.Id, cancellationToken);
         foreach (var shim in spec.Shims)
         {
@@ -420,18 +434,6 @@ public sealed class RehydrationEngine(
     }
 
     /// <summary>Adopted apps run from their own folder and have no "current" junction; the runtime records that folder as install path.</summary>
-    private async Task<bool> IsAdoptedAsync(InstalledPackageRecord pkg, CancellationToken cancellationToken)
-    {
-        var active = (await repository.GetVersionHistoryAsync(pkg.Id, cancellationToken)).FirstOrDefault(v => v.IsActive);
-        return active is null
-            ? PortableRuntimeService.IsExternalInPlaceInstall(pkg)
-            : !string.IsNullOrWhiteSpace(pkg.InstallDir) &&
-              string.Equals(
-                  Path.TrimEndingDirectorySeparator(Path.GetFullPath(active.InstallPath)),
-                  Path.TrimEndingDirectorySeparator(Path.GetFullPath(pkg.InstallDir)),
-                  StringComparison.OrdinalIgnoreCase);
-    }
-
     private async Task<PackageOperationResult> ExecuteWinGetConfigureAsync(
         DscConfigurationEntry dsc,
         string? manifestDirectory,

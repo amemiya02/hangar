@@ -81,7 +81,7 @@
   │   └── current -> 14.1.1       # NTFS 目录联接点（通过 FSCTL_SET_REPARSE_POINT 原地原子切换）
   └── persist\<app-id>\           # 持久化用户数据，通过目录联接点（目录）或硬链接（文件）映射回 current
   ```
-- **Windows Restart Manager 占用检测：** 切换 `current` 联接点前自动调用 `RmStartSession` / `RmRegisterResources` / `RmGetList` 探测锁定进程，支持优雅关闭或延迟切换。
+- **Windows Restart Manager 占用检测：** 切换 `current` 联接点前自动调用 `RmStartSession` / `RmRegisterResources` / `RmGetList` 探测锁定进程，支持优雅关闭或保持打开。若保持打开，新版本已解压，但旧版本继续生效，直到关闭应用并再次运行升级（桌面应用中为**完成更新**）。
 - **重解析点安全删除不变量：** 升级与卸载时严格检测 `FILE_ATTRIBUTE_REPARSE_POINT`，仅解除联接点本身（`FSCTL_DELETE_REPARSE_POINT`），**绝不递归删除** `persist\<app-id>\` 中的用户数据。
 - **确定性单根目录剥离解压：** 支持 `.zip`、`.7z`（原生 `7z.dll` COM 绑定 + `SharpCompress` 自动回退）、`.tar.gz`、`.tar.xz` 与独立 `.exe`，解压前自动剥离单顶层版本目录并拦截 Zip-Slip / ADS 路径穿越攻击。
 - **已纳管目录的原地升级：** 已纳管的应用始终留在原目录。新版本会替换程序文件，仅您自己拥有的文件会一并保留（额外的程序和库除外）；用 `--persist` 声明的路径始终保留您的版本。如果有内容未能带入（例如您修改过、而新版本也自带的配置文件），旧目录会以 `<目录>.__hangar_kept-<时间戳>` 保留在应用旁边，并在结果消息中注明。确认不再需要后可自行删除。
@@ -98,7 +98,7 @@
 - **Authenticode 数字签名审查：** 调用原生 Win32 `WinVerifyTrust` + `WTHelper*` + `CertGetNameStringW` 检查已解压 `.exe`/`.dll` 的签名信任状态与发布者证书。
 - **可选本地 Windows Defender 扫描：** 支持按需调用 `MpCmdRun.exe -Scan -ScanType 3 -File <path> -DisableRemediation`。
 - **Mark of the Web (MOTW) 合规策略：** 仅在所有校验通过**且**用户明确确认安装后，才移除 `Zone.Identifier` 备用数据流（ADS）。
-- **凭据安全：** 可选 GitHub / GitLab 个人访问令牌仅存储于 **Windows 凭据管理器**（`CredWriteW` / `CredReadW` / `CredDeleteW`），绝不明文落盘。令牌按主机分别存储：`github`、`gitlab`（仅限 gitlab.com）或自托管 GitLab 的主机名。省略 `--value` 时，令牌从管道读取或在不回显的提示处输入，不会留在终端历史记录中：
+- **凭据安全：** 可选 GitHub / GitLab 个人访问令牌仅存储于 **Windows 凭据管理器**（`CredWriteW` / `CredReadW` / `CredDeleteW`），绝不明文落盘。令牌按主机分别存储：`github`、`gitlab`（仅限 gitlab.com）或自托管 GitLab 的主机名；设置页面中可填写服务器。省略 `--value` 时，令牌从管道读取或在不回显的提示处输入，不会留在终端历史记录中：
   ```powershell
   hangar token set gitlab.example.com                              # 不回显的提示
   Get-Content token.txt | hangar token set gitlab.example.com      # 管道输入
@@ -107,7 +107,7 @@
 
 ### 5. 经校验的自身更新、按需单次 UAC 提权与双语 i18n
 - **安全自动更新：** 自动检查 `amemiya02/hangar` GitHub Releases（复用 ETag `304` 缓存），如果压缩包与 `SHA256SUMS` 和 Release API 提供的摘要都不匹配，则拒绝安装。独立更新进程（`hangar self-update-apply`）会等待正在运行的 Hangar 退出，再替换程序文件；如有文件无法替换，则恢复原有文件。最终结果记录在审计日志中。桌面应用更新后会自动重启；`hangar self-update` 不会启动任何程序，除非指定 `--relaunch <exe>`。
-- **按需单次 UAC 提权（启动零弹窗）：** 默认以标准用户权限运行，日常搜索、管理便携应用与 Scoop、拖放文件与开机自启均零干扰；当批量更新 WinGet 系统级软件时（或点击标题栏 / 更新页 / 系统托盘的 **「以管理员重启」**），仅需确认一次 UAC，重启后保留原用户数据目录（`--root`）与当前页面并自动继续完成整批更新，避免反复弹 UAC。
+- **按需单次 UAC 提权（启动零弹窗）：** 默认以标准用户权限运行，日常搜索、管理便携应用与 Scoop 以及开机自启均零干扰；当批量更新 WinGet 系统级软件时（或点击标题栏 / 更新页 / 系统托盘的 **「以管理员重启」**），仅需确认一次 UAC，重启后保留原用户数据目录（`--root`）与当前页面并自动继续完成整批更新，避免反复弹 UAC。
 - **内置简体中文与英文国际化（i18n）：** 默认跟随您的 Windows 显示语言，支持在**设置 → 界面语言 / Language** 中无需重启即时切换，并持久化保存至 SQLite（命令行支持 `hangar lang auto|en-US|zh-CN` 或 `--lang` 临时覆写）。
 
 ---

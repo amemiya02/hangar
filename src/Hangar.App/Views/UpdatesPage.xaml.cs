@@ -1,6 +1,5 @@
 using Hangar.App.Services;
 using Hangar.App.ViewModels;
-using Hangar.Core.Domain;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -20,7 +19,7 @@ public sealed partial class UpdatesPage : Page
 
     private void UpgradeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: PackageUpdateInfo item })
+        if (sender is FrameworkElement { Tag: UpdateItem item } && ViewModel.UpgradeSingleCommand.CanExecute(item))
         {
             ViewModel.UpgradeSingleCommand.Execute(item);
         }

@@ -16,7 +16,6 @@ public sealed partial class PortablePage : Page
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            ViewModel.LoadPortableAppsCommand.Execute(null);
             if (Environment.GetCommandLineArgs().Contains("--auto-inspect", StringComparer.OrdinalIgnoreCase))
             {
                 ViewModel.InspectReleaseCommand.Execute(null);

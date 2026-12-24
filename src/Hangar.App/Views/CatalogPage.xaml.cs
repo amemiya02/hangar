@@ -18,6 +18,8 @@ public sealed partial class CatalogPage : Page
     {
         ViewModel = App.Services.GetRequiredService<CatalogViewModel>();
         InitializeComponent();
+        Loaded += (_, _) => ViewModel.OnShown();
+        Unloaded += (_, _) => ViewModel.OnHidden();
     }
 
     private void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -31,7 +33,7 @@ public sealed partial class CatalogPage : Page
 
     private void InstallButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: PackageSearchResult item })
+        if (sender is FrameworkElement { Tag: PackageSearchResult item } && ViewModel.InstallPackageCommand.CanExecute(item))
         {
             ViewModel.InstallPackageCommand.Execute(item);
         }

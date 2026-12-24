@@ -34,13 +34,14 @@
 
                 <Button Grid.Column="1" Content="{x:Bind Loc.RehydrationExportButton, Mode=OneWay}" Command="{x:Bind ViewModel.ExportCurrentMachineCommand}" />
                 <Button Grid.Column="2" Content="{x:Bind Loc.RehydrationDiffButton, Mode=OneWay}" Command="{x:Bind ViewModel.ComputeDiffCommand}" />
-                <Button Grid.Column="3" Content="{x:Bind Loc.RehydrationApplyButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.ApplyManifestCommand}" />
+                <Button Grid.Column="3" Content="{x:Bind Loc.RehydrationApplyButton, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" IsEnabled="{x:Bind ViewModel.Operations.IsIdle, Mode=OneWay}" Command="{x:Bind ViewModel.ApplyManifestCommand}" />
             </Grid>
         </Border>
 
         <StackPanel Grid.Row="2" Spacing="6">
             <ProgressBar Value="{x:Bind ViewModel.ProgressPercent, Mode=OneWay}" Maximum="100" />
-            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+            <InfoBar IsOpen="True" IsClosable="False" Severity="Warning" Message="{x:Bind ViewModel.WarningText, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasWarning, Mode=OneWay}" />
         </StackPanel>
 
         <Grid Grid.Row="3" ColumnSpacing="16">

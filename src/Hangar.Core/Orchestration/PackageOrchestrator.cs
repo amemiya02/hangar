@@ -19,9 +19,17 @@ public sealed record ManifestExport(
     IReadOnlyList<ProviderFailure> Failures,
     IReadOnlyList<InstalledPackageRecord> LocalOnlyPackages);
 
+/// <summary>Inner exception when the machine state could not be read completely; says which providers failed.</summary>
+public sealed class IncompleteInventoryException(IReadOnlyList<ProviderFailure> failures)
+    : Exception("Not every package provider could be read.")
+{
+    public IReadOnlyList<ProviderFailure> Failures { get; } = failures;
+}
+
 /// <summary>
 /// Unified package orchestration façade spanning WinGet (COM), Scoop (Native JSON/Git),
 /// and Portable (GitHub/GitLab/Direct Archives) providers plus SQLite state snapshots.
+/// Providers run on the thread pool: their COM, file and SQLite loops would otherwise block the caller's UI thread.
 /// </summary>
 public sealed class PackageOrchestrator
 {
@@ -160,6 +168,27 @@ public sealed class PackageOrchestrator
         return enriched;
     }
 
+    /// <summary>
+    /// An adopted portable app is updated inside the user's own folder, so its recorded versions have that folder as install path.
+    /// </summary>
+    public static bool IsAdopted(InstalledPackageRecord package, IReadOnlyList<PackageVersionRecord> history)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(history);
+        if (package.Provider != PackageProviderKind.Portable || string.IsNullOrWhiteSpace(package.InstallDir))
+        {
+            return false;
+        }
+
+        var recorded = history.FirstOrDefault(v => v.IsActive) ?? (history.Count > 0 ? history[0] : null);
+        return recorded is null
+            ? Runtime.PortableRuntimeService.IsExternalInPlaceInstall(package)
+            : string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(recorded.InstallPath)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(package.InstallDir)),
+                StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task<IReadOnlyList<InstalledPackageRecord>> GetAllInstalledAsync(
         PackageProviderKind? providerFilter = null,
         CancellationToken cancellationToken = default) =>
@@ -219,7 +248,7 @@ public sealed class PackageOrchestrator
             ? (_providers.TryGetValue(filter, out var p) ? new[] { p } : [])
             : _providers.Values.ToArray();
 
-        var batches = await Task.WhenAll(targets.Select(async provider =>
+        var batches = await Task.WhenAll(targets.Select(provider => Task.Run(async () =>
         {
             try
             {
@@ -243,7 +272,7 @@ public sealed class PackageOrchestrator
             {
                 return new ProviderResults<T>([], [new ProviderFailure(provider.Kind, ex.Message)]);
             }
-        }));
+        }, cancellationToken)));
 
         return new ProviderResults<T>(batches.SelectMany(b => b.Items).ToList(), batches.SelectMany(b => b.Failures).ToList())
         {
@@ -328,12 +357,14 @@ public sealed class PackageOrchestrator
 
     internal static void ThrowIfIncomplete(IEnumerable<ProviderFailure> failures)
     {
-        string details = string.Join("; ", failures.Select(f => $"{f.Provider}: {f.Message}"));
-        if (details.Length > 0)
+        var failed = failures.ToList();
+        if (failed.Count > 0)
         {
+            string details = string.Join("; ", failed.Select(f => $"{f.Provider}: {f.Message}"));
             throw new InvalidOperationException(
                 $"The installed packages could not be read completely, so nothing was changed. {details} " +
-                "Use --db-only to work from Hangar's own records only.");
+                "Use --db-only to work from Hangar's own records only.",
+                new IncompleteInventoryException(failed));
         }
     }
 
@@ -342,19 +373,19 @@ public sealed class PackageOrchestrator
         PackageInstallRequest request,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        GetProvider(provider).InstallAsync(request, progress, cancellationToken);
+        Task.Run(() => GetProvider(provider).InstallAsync(request, progress, cancellationToken), cancellationToken);
 
     public Task<PackageOperationResult> UpgradeAsync(
         PackageProviderKind provider,
         PackageUpgradeRequest request,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        GetProvider(provider).UpgradeAsync(request, progress, cancellationToken);
+        Task.Run(() => GetProvider(provider).UpgradeAsync(request, progress, cancellationToken), cancellationToken);
 
     public Task<PackageOperationResult> UninstallAsync(
         PackageProviderKind provider,
         PackageUninstallRequest request,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        GetProvider(provider).UninstallAsync(request, progress, cancellationToken);
+        Task.Run(() => GetProvider(provider).UninstallAsync(request, progress, cancellationToken), cancellationToken);
 }

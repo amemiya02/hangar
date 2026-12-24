@@ -1,19 +1,31 @@
+using Hangar.App.ViewModels;
 using Hangar.Core.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Hangar.App.Services;
 
-public enum BatchElevationChoice
+public sealed class DialogService : IDialogService, IDisposable
 {
-    RestartAsAdmin,
-    ContinueStandard,
-    Cancel
-}
+    // WinUI throws when a second dialog opens while one is shown.
+    private readonly SemaphoreSlim _oneAtATime = new(1, 1);
 
-public sealed class DialogService
-{
     public XamlRoot? XamlRoot { get; set; }
+
+    public void Dispose() => _oneAtATime.Dispose();
+
+    private async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
+    {
+        await _oneAtATime.WaitAsync();
+        try
+        {
+            return await dialog.ShowAsync();
+        }
+        finally
+        {
+            _oneAtATime.Release();
+        }
+    }
 
     public async Task<bool> ConfirmMotwRemovalAsync(string packageName, string? sourceDescription = null)
     {
@@ -36,7 +48,7 @@ public sealed class DialogService
             DefaultButton = ContentDialogButton.Primary
         };
 
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
     public async Task<bool> ConfirmCloseLockingProcessesAsync(string appName, IReadOnlyList<string> processes)
@@ -56,7 +68,69 @@ public sealed class DialogService
             DefaultButton = ContentDialogButton.Close
         };
 
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
+    }
+
+    public async Task<bool> ConfirmUninstallAsync(string packageName, string consequence)
+    {
+        if (XamlRoot is null)
+        {
+            return false;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = HangarLocalizer.Format("Dialog.UninstallTitle", packageName),
+            Content = consequence,
+            PrimaryButtonText = HangarLocalizer.Get("Common.Uninstall"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
+    }
+
+    public async Task<bool> ConfirmApplyPlanAsync(string changes, int removalCount)
+    {
+        if (XamlRoot is null)
+        {
+            return false;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = HangarLocalizer.Get("Dialog.ApplyTitle"),
+            Content = changes,
+            PrimaryButtonText = removalCount > 0
+                ? HangarLocalizer.Format("Dialog.ApplyPrimaryRemove", removalCount)
+                : HangarLocalizer.Get("Dialog.ApplyPrimary"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.Cancel"),
+            DefaultButton = removalCount > 0 ? ContentDialogButton.Close : ContentDialogButton.Primary
+        };
+
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
+    }
+
+    public async Task<bool> ConfirmOverwriteAsync(string path, string consequence)
+    {
+        if (XamlRoot is null)
+        {
+            return false;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = HangarLocalizer.Format("Dialog.OverwriteTitle", path),
+            Content = consequence,
+            PrimaryButtonText = HangarLocalizer.Get("Dialog.OverwritePrimary"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
     public async Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount)
@@ -77,7 +151,7 @@ public sealed class DialogService
             DefaultButton = ContentDialogButton.Primary
         };
 
-        return await dialog.ShowAsync() switch
+        return await ShowAsync(dialog) switch
         {
             ContentDialogResult.Primary => BatchElevationChoice.RestartAsAdmin,
             ContentDialogResult.Secondary => BatchElevationChoice.ContinueStandard,
@@ -102,7 +176,7 @@ public sealed class DialogService
             DefaultButton = ContentDialogButton.Primary
         };
 
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
     public async Task ShowMessageAsync(string title, string message)
@@ -120,6 +194,6 @@ public sealed class DialogService
             CloseButtonText = HangarLocalizer.Get("Dialog.Ok")
         };
 
-        await dialog.ShowAsync();
+        await ShowAsync(dialog);
     }
 }

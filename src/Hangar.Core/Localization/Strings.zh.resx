@@ -51,13 +51,13 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Dialog.MotwPrimary" xml:space="preserve"><value>校验并安装</value></data>
   <data name="Dialog.Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Dialog.LockTitle" xml:space="preserve"><value>检测到正在占用“{0}”的进程</value></data>
-  <data name="Dialog.LockContent" xml:space="preserve"><value>Windows 重启管理器检测到以下进程正在占用 current 目录中的文件：
+  <data name="Dialog.LockContent" xml:space="preserve"><value>以下程序正在使用当前版本的文件：
 
 • {0}
 
-是否立即关闭这些进程以完成原子目录联接切换，或推迟至进程退出后再切换？</value></data>
+是否立即关闭它们并切换到新版本？如果保持打开，旧版本将继续生效，直到您关闭这些程序并再次运行升级。</value></data>
   <data name="Dialog.LockPrimary" xml:space="preserve"><value>立即关闭并切换</value></data>
-  <data name="Dialog.LockClose" xml:space="preserve"><value>稍后切换</value></data>
+  <data name="Dialog.LockClose" xml:space="preserve"><value>保持打开</value></data>
   <data name="Dialog.Ok" xml:space="preserve"><value>确定</value></data>
   <data name="Dialog.WinGetInteractiveRetryTitle" xml:space="preserve"><value>静默更新失败，是否改为交互式重试？</value></data>
   <data name="Dialog.WinGetInteractiveRetryContent" xml:space="preserve"><value>“{0}”在静默更新时失败：
@@ -173,7 +173,6 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Rehydration.StatusDiffChanges" xml:space="preserve"><value>差异计算完成：计划执行 {0} 项操作，{1} 项无需变更。</value></data>
   <data name="Rehydration.StatusDiffConverged" xml:space="preserve"><value>机器状态已完全收敛（{0} 项一致）。</value></data>
   <data name="Rehydration.StatusDiffFailed" xml:space="preserve"><value>TOML 解析或差异计算失败：{0}</value></data>
-  <data name="Rehydration.ConfirmTarget" xml:space="preserve"><value>hangar.toml 状态重建</value></data>
   <data name="Rehydration.StatusComplete" xml:space="preserve"><value>状态重建完成（耗时 {0:F1} 秒）：成功 {1} 项，失败 {2} 项。</value></data>
   <data name="Rehydration.StatusError" xml:space="preserve"><value>状态重建出错：{0}</value></data>
 
@@ -202,7 +201,6 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Settings.GitHubTokenPlaceholder" xml:space="preserve"><value>GitHub 个人访问令牌（可选 — ETag 304 默认节省配额）</value></data>
   <data name="Settings.GitLabTokenPlaceholder" xml:space="preserve"><value>GitLab 个人访问令牌（可选）</value></data>
   <data name="Settings.StoreInVaultButton" xml:space="preserve"><value>存入凭据库</value></data>
-  <data name="Settings.TokenChecking" xml:space="preserve"><value>正在检查...</value></data>
   <data name="Settings.TokenConfigured" xml:space="preserve"><value>已配置于 Windows 凭据管理器</value></data>
   <data name="Settings.TokenAnonymous" xml:space="preserve"><value>未配置（当前为匿名模式 + ETag 304 缓存）</value></data>
   <data name="Settings.NetworkCardTitle" xml:space="preserve"><value>高可靠网络配置（代理与镜像前缀）</value></data>
@@ -213,9 +211,9 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Settings.StatusInitial" xml:space="preserve"><value>所有令牌仅存储于 Windows 凭据管理器（CredWriteW/CredReadW）。</value></data>
   <data name="Settings.StatusSavedGitHubToken" xml:space="preserve"><value>已将 GitHub 令牌保存至 Windows 凭据管理器。</value></data>
   <data name="Settings.StatusRemovedGitHubToken" xml:space="preserve"><value>已从 Windows 凭据管理器移除 GitHub 令牌。</value></data>
-  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>已将 GitLab 令牌保存至 Windows 凭据管理器。</value></data>
-  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>已从 Windows 凭据管理器移除 GitLab 令牌。</value></data>
-  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>已保存网络代理与镜像前缀设置。</value></data>
+  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>已将此 GitLab 服务器的令牌保存至 Windows 凭据管理器。</value></data>
+  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>已从 Windows 凭据管理器移除此 GitLab 服务器的令牌。</value></data>
+  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>已保存网络设置，重启 Hangar 后生效。</value></data>
   <data name="Settings.StatusPathAdded" xml:space="preserve"><value>已将 {0} 添加至用户 PATH 并广播 WM_SETTINGCHANGE。</value></data>
   <data name="Settings.StatusPathAlreadySet" xml:space="preserve"><value>{0} 已配置于用户 PATH 中。</value></data>
 
@@ -348,4 +346,53 @@ Hangar 将在解压前校验 SHA-256 哈希，并检查 Authenticode 数字签�
   <data name="Cli.PortableDirCurrent" xml:space="preserve"><value>当前便携软件目录：{0}</value></data>
   <data name="Cli.PortableDirSaved" xml:space="preserve"><value>已保存便携软件目录：{0}</value></data>
   <data name="Cli.PortableDirReset" xml:space="preserve"><value>已恢复默认便携软件目录：{0}</value></data>
+
+  <!-- T8: app core -->
+  <data name="Common.OperationRunning" xml:space="preserve"><value>另一个软件包操作仍在进行，请等待其完成。</value></data>
+  <data name="Installed.StatusRollbackFailed" xml:space="preserve"><value>无法启用该版本：{0}</value></data>
+  <data name="Updates.StatusUpgradeFailed" xml:space="preserve"><value>升级失败：{0}</value></data>
+  <data name="Portable.AdoptFailed" xml:space="preserve"><value>无法扫描或接管该文件夹：{0}</value></data>
+  <data name="Settings.StatusFailed" xml:space="preserve"><value>无法读取或更改设置：{0}</value></data>
+  <data name="Portable.RuleInvalid" xml:space="preserve"><value>这不是有效的正则表达式。如需使用 *.zip 之类的文件名模式，请选择 Glob。{0}</value></data>
+  <data name="Portable.RuleTooSlow" xml:space="preserve"><value>此规则匹配耗时过长，请使用更简单的规则。</value></data>
+  <data name="Portable.ShimInvalid" xml:space="preserve"><value>Shim“{0}”无效。请写成 name=relative\path.exe，可在末尾加 :gui。</value></data>
+  <data name="Catalog.StatusFoundIncomplete" xml:space="preserve"><value>找到 {0} 个软件包，但有来源未能搜索。</value></data>
+  <data name="Installed.StatusLoadedIncomplete" xml:space="preserve"><value>已加载 {0} 个已安装软件包，但有来源未能读取。</value></data>
+  <data name="Updates.StatusIncomplete" xml:space="preserve"><value>发现 {0} 个更新，但有项目未能检查。</value></data>
+  <data name="Dialog.UninstallTitle" xml:space="preserve"><value>卸载“{0}”？</value></data>
+  <data name="Dialog.UninstallWinGet" xml:space="preserve"><value>此操作会从 Windows 中移除该程序。其卸载程序将静默运行，Hangar 无法撤销。</value></data>
+  <data name="Dialog.UninstallScoop" xml:space="preserve"><value>Hangar 只移除由 Hangar 安装的 Scoop 应用，并保留其数据。由 Scoop 安装的应用不受影响，请使用 `scoop uninstall {0}` 移除。</value></data>
+  <data name="Dialog.UninstallPortable" xml:space="preserve"><value>将删除保留的全部 {0} 个版本，之后无法回退到旧版本。持久化数据（persist）会保留。</value></data>
+  <data name="Dialog.UninstallAdopted" xml:space="preserve"><value>文件夹 {0} 保持不变。Hangar 将停止跟踪它，并移除由 Hangar 创建的 Shim 和快捷方式。</value></data>
+  <data name="Common.InventoryIncomplete" xml:space="preserve"><value>未能完整读取已安装的软件包，因此未做任何更改。{0}</value></data>
+  <data name="Dialog.ApplyTitle" xml:space="preserve"><value>将这些更改应用到此计算机？</value></data>
+  <data name="Dialog.ApplyInstall" xml:space="preserve"><value>安装：{0}</value></data>
+  <data name="Dialog.ApplyChangeVersion" xml:space="preserve"><value>更改版本：{0}</value></data>
+  <data name="Dialog.ApplySync" xml:space="preserve"><value>更新 Shim、快捷方式和匹配规则：{0}</value></data>
+  <data name="Dialog.ApplyDsc" xml:space="preserve"><value>运行 winget configure：{0}</value></data>
+  <data name="Dialog.ApplyRemove" xml:space="preserve"><value>卸载（未列入 hangar.toml）：{0}</value></data>
+  <data name="Dialog.ApplyVerification" xml:space="preserve"><value>Hangar 会先校验下载内容再解压，之后才会移除 Mark of the Web。</value></data>
+  <data name="Dialog.ApplyPrimary" xml:space="preserve"><value>应用</value></data>
+  <data name="Dialog.ApplyPrimaryRemove" xml:space="preserve"><value>移除 {0} 项并应用</value></data>
+  <data name="Rehydration.StatusCompleteWithWarning" xml:space="preserve"><value>状态重建结束（耗时 {0:F1} 秒）：成功 {1} 项，失败 {2} 项。hangar.toml 中有内容未应用，请查看警告。</value></data>
+  <data name="Dialog.OverwriteTitle" xml:space="preserve"><value>导出到 {0}？</value></data>
+  <data name="Dialog.OverwriteFile" xml:space="preserve"><value>该文件已存在且内容不同。Hangar 将替换它，并在同一文件夹中将旧文件保留为 .bak。[settings] 和 [[dsc]] 会沿用；注释、override_args 以及导出内容中没有的其他细节只保留在 .bak 文件中。</value></data>
+  <data name="Dialog.OverwriteEditor" xml:space="preserve"><value>编辑器中有尚未保存到此文件的内容，导出后将被替换。</value></data>
+  <data name="Dialog.OverwritePrimary" xml:space="preserve"><value>替换</value></data>
+  <data name="Rehydration.StatusExportCancelled" xml:space="preserve"><value>已取消导出，未做任何更改。</value></data>
+  <data name="Rehydration.ManifestUnreadable" xml:space="preserve"><value>“{0}”不是可读取的 hangar.toml，因此未覆盖：{1}</value></data>
+  <data name="Common.UpdateWaiting" xml:space="preserve"><value>{0}：新版本已解压，但以下程序仍在使用旧版本，因此旧版本继续生效：{1}。请关闭它们，然后在“已安装”中选择“完成更新”，或再次运行升级。</value></data>
+  <data name="Common.AppInUse" xml:space="preserve"><value>{0} 未更改，因为以下程序正在使用其文件：{1}。请关闭它们后重试。</value></data>
+  <data name="Updates.UpgradeFailed" xml:space="preserve"><value>升级失败，未提供原因。</value></data>
+  <data name="Updates.StatusBatchDone" xml:space="preserve"><value>已结束：{0} 项已升级，{1} 项等待应用关闭，{2} 项失败。</value></data>
+  <data name="Updates.RetryInteractively" xml:space="preserve"><value>以交互方式重试失败的 WinGet 升级</value></data>
+  <data name="Installed.UpdateWaiting" xml:space="preserve"><value>更新待完成</value></data>
+  <data name="Installed.FinishUpdate" xml:space="preserve"><value>完成更新</value></data>
+  <data name="Installed.ActiveVersion" xml:space="preserve"><value>当前版本</value></data>
+  <data name="Settings.GitLabHostHeader" xml:space="preserve"><value>GitLab 服务器（留空表示 gitlab.com）。令牌只会发送到其对应的服务器。</value></data>
+  <data name="Settings.GitLabHostInvalid" xml:space="preserve"><value>请输入 GitLab 服务器的主机名，例如 gitlab.example.com。Hangar 仅通过 https 发送令牌。</value></data>
+  <data name="Settings.ProxyInvalid" xml:space="preserve"><value>代理必须是以 http、https、socks4、socks4a 或 socks5 开头的完整地址，例如 http://127.0.0.1:7890。未保存任何更改。</value></data>
+  <data name="Settings.MirrorInvalid" xml:space="preserve"><value>镜像前缀必须是以 http 或 https 开头的完整地址。未保存任何更改。</value></data>
+  <data name="Settings.ProxyIgnored" xml:space="preserve"><value>已保存的代理地址不可用，Hangar 当前未使用它。请更正后保存。</value></data>
+  <data name="Settings.MirrorIgnored" xml:space="preserve"><value>已保存的镜像前缀不可用，Hangar 当前未使用它。请更正后保存。</value></data>
 </root>

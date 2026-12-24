@@ -29,7 +29,7 @@ try {
     }
 
     $failed = @()
-    foreach ($project in @("Hangar.Core.Tests", "Hangar.Providers.Tests", "Hangar.Integration.Tests")) {
+    foreach ($project in @("Hangar.Core.Tests", "Hangar.Providers.Tests", "Hangar.Integration.Tests", "Hangar.App.Tests")) {
         $testArgs = @("test", (Join-Path $repo "tests/$project/$project.csproj"), "-c", $Configuration, "-p:Platform=x64", "--no-build")
         if ($Filter) { $testArgs += @("--filter", $Filter) }
         dotnet @testArgs

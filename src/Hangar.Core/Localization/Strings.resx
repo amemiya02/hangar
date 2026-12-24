@@ -51,13 +51,13 @@ Hangar will verify SHA-256 checksums before extraction and inspect Authenticode 
   <data name="Dialog.MotwPrimary" xml:space="preserve"><value>Verify &amp; Install</value></data>
   <data name="Dialog.Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Dialog.LockTitle" xml:space="preserve"><value>Running Processes Locking '{0}'</value></data>
-  <data name="Dialog.LockContent" xml:space="preserve"><value>Windows Restart Manager detected open file locks in current:
+  <data name="Dialog.LockContent" xml:space="preserve"><value>These programs use the files of the current version:
 
 • {0}
 
-Close these processes now to complete the atomic junction swap, or defer the swap until they exit?</value></data>
+Close them now to switch to the new version? If you keep them open, the old version stays active until you close them and run the upgrade again.</value></data>
   <data name="Dialog.LockPrimary" xml:space="preserve"><value>Close &amp; Swap Now</value></data>
-  <data name="Dialog.LockClose" xml:space="preserve"><value>Defer Swap</value></data>
+  <data name="Dialog.LockClose" xml:space="preserve"><value>Keep Open</value></data>
   <data name="Dialog.Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Dialog.WinGetInteractiveRetryTitle" xml:space="preserve"><value>Silent update failed — retry interactively?</value></data>
   <data name="Dialog.WinGetInteractiveRetryContent" xml:space="preserve"><value>"{0}" failed during silent update:
@@ -173,7 +173,6 @@ Would you like to retry with the installer's interactive UI?</value></data>
   <data name="Rehydration.StatusDiffChanges" xml:space="preserve"><value>Diff computed: {0} action(s) planned, {1} unchanged.</value></data>
   <data name="Rehydration.StatusDiffConverged" xml:space="preserve"><value>Machine state is fully converged ({0} unchanged).</value></data>
   <data name="Rehydration.StatusDiffFailed" xml:space="preserve"><value>TOML parse/diff failed: {0}</value></data>
-  <data name="Rehydration.ConfirmTarget" xml:space="preserve"><value>hangar.toml Rehydration</value></data>
   <data name="Rehydration.StatusComplete" xml:space="preserve"><value>Rehydration complete in {0:F1}s: {1} succeeded, {2} failed.</value></data>
   <data name="Rehydration.StatusError" xml:space="preserve"><value>Rehydration error: {0}</value></data>
 
@@ -202,7 +201,6 @@ Would you like to retry with the installer's interactive UI?</value></data>
   <data name="Settings.GitHubTokenPlaceholder" xml:space="preserve"><value>GitHub Personal Access Token (optional — ETag 304 saves quota)</value></data>
   <data name="Settings.GitLabTokenPlaceholder" xml:space="preserve"><value>GitLab Personal Access Token (optional)</value></data>
   <data name="Settings.StoreInVaultButton" xml:space="preserve"><value>Store in Vault</value></data>
-  <data name="Settings.TokenChecking" xml:space="preserve"><value>Checking...</value></data>
   <data name="Settings.TokenConfigured" xml:space="preserve"><value>Configured in Windows Credential Manager</value></data>
   <data name="Settings.TokenAnonymous" xml:space="preserve"><value>Not configured (anonymous + ETag 304 active)</value></data>
   <data name="Settings.NetworkCardTitle" xml:space="preserve"><value>Resilient Networking (Proxy &amp; Mirror Prefix)</value></data>
@@ -213,9 +211,9 @@ Would you like to retry with the installer's interactive UI?</value></data>
   <data name="Settings.StatusInitial" xml:space="preserve"><value>Tokens are stored exclusively in Windows Credential Manager (CredWriteW/CredReadW).</value></data>
   <data name="Settings.StatusSavedGitHubToken" xml:space="preserve"><value>Saved GitHub token to Windows Credential Manager.</value></data>
   <data name="Settings.StatusRemovedGitHubToken" xml:space="preserve"><value>Removed GitHub token from Windows Credential Manager.</value></data>
-  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>Saved GitLab token to Windows Credential Manager.</value></data>
-  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>Removed GitLab token from Windows Credential Manager.</value></data>
-  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>Saved network proxy and mirror prefix settings.</value></data>
+  <data name="Settings.StatusSavedGitLabToken" xml:space="preserve"><value>Saved the token for this GitLab server to Windows Credential Manager.</value></data>
+  <data name="Settings.StatusRemovedGitLabToken" xml:space="preserve"><value>Removed the token for this GitLab server from Windows Credential Manager.</value></data>
+  <data name="Settings.StatusSavedNetwork" xml:space="preserve"><value>Saved the network settings. Restart Hangar to use them.</value></data>
   <data name="Settings.StatusPathAdded" xml:space="preserve"><value>Added {0} to user PATH and broadcast WM_SETTINGCHANGE.</value></data>
   <data name="Settings.StatusPathAlreadySet" xml:space="preserve"><value>{0} is already configured in user PATH.</value></data>
 
@@ -348,4 +346,53 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Cli.PortableDirCurrent" xml:space="preserve"><value>Portable apps directory: {0}</value></data>
   <data name="Cli.PortableDirSaved" xml:space="preserve"><value>Saved portable apps directory: {0}</value></data>
   <data name="Cli.PortableDirReset" xml:space="preserve"><value>Reset portable apps directory to default: {0}</value></data>
+
+  <!-- T8: app core -->
+  <data name="Common.OperationRunning" xml:space="preserve"><value>Another package operation is still running. Wait until it has finished.</value></data>
+  <data name="Installed.StatusRollbackFailed" xml:space="preserve"><value>The version could not be activated: {0}</value></data>
+  <data name="Updates.StatusUpgradeFailed" xml:space="preserve"><value>Upgrade failed: {0}</value></data>
+  <data name="Portable.AdoptFailed" xml:space="preserve"><value>The folder could not be scanned or adopted: {0}</value></data>
+  <data name="Settings.StatusFailed" xml:space="preserve"><value>Settings could not be read or changed: {0}</value></data>
+  <data name="Portable.RuleInvalid" xml:space="preserve"><value>This is not a valid regular expression. For a file name pattern such as *.zip, select Glob. {0}</value></data>
+  <data name="Portable.RuleTooSlow" xml:space="preserve"><value>This rule takes too long to evaluate. Use a simpler one.</value></data>
+  <data name="Portable.ShimInvalid" xml:space="preserve"><value>The shim '{0}' is not valid. Write name=relative\path.exe, optionally followed by :gui.</value></data>
+  <data name="Catalog.StatusFoundIncomplete" xml:space="preserve"><value>Found {0} package(s), but not every source could be searched.</value></data>
+  <data name="Installed.StatusLoadedIncomplete" xml:space="preserve"><value>Loaded {0} installed packages, but not every source could be read.</value></data>
+  <data name="Updates.StatusIncomplete" xml:space="preserve"><value>{0} update(s) found, but not everything could be checked.</value></data>
+  <data name="Dialog.UninstallTitle" xml:space="preserve"><value>Uninstall '{0}'?</value></data>
+  <data name="Dialog.UninstallWinGet" xml:space="preserve"><value>This removes the program from Windows. Its uninstaller runs silently, and Hangar cannot undo it.</value></data>
+  <data name="Dialog.UninstallScoop" xml:space="preserve"><value>Hangar removes a Scoop app only if Hangar installed it; its saved data is kept. An app that Scoop installed stays. Remove that one with `scoop uninstall {0}`.</value></data>
+  <data name="Dialog.UninstallPortable" xml:space="preserve"><value>All {0} kept version(s) are deleted, so you cannot go back to an older one. Saved data (persist) is kept.</value></data>
+  <data name="Dialog.UninstallAdopted" xml:space="preserve"><value>The folder {0} stays as it is. Hangar stops tracking it and removes the shims and shortcuts that it created.</value></data>
+  <data name="Common.InventoryIncomplete" xml:space="preserve"><value>The installed packages could not be read completely, so nothing was changed. {0}</value></data>
+  <data name="Dialog.ApplyTitle" xml:space="preserve"><value>Apply these changes to this computer?</value></data>
+  <data name="Dialog.ApplyInstall" xml:space="preserve"><value>Install: {0}</value></data>
+  <data name="Dialog.ApplyChangeVersion" xml:space="preserve"><value>Change the version: {0}</value></data>
+  <data name="Dialog.ApplySync" xml:space="preserve"><value>Update shims, shortcuts and match rules: {0}</value></data>
+  <data name="Dialog.ApplyDsc" xml:space="preserve"><value>Run winget configure: {0}</value></data>
+  <data name="Dialog.ApplyRemove" xml:space="preserve"><value>Uninstall, because hangar.toml does not list them: {0}</value></data>
+  <data name="Dialog.ApplyVerification" xml:space="preserve"><value>Hangar verifies downloads before it unpacks them. The Mark of the Web is removed only after that.</value></data>
+  <data name="Dialog.ApplyPrimary" xml:space="preserve"><value>Apply</value></data>
+  <data name="Dialog.ApplyPrimaryRemove" xml:space="preserve"><value>Remove {0} and apply</value></data>
+  <data name="Rehydration.StatusCompleteWithWarning" xml:space="preserve"><value>Rehydration finished in {0:F1}s: {1} succeeded, {2} failed. Part of hangar.toml was not applied; see the warning.</value></data>
+  <data name="Dialog.OverwriteTitle" xml:space="preserve"><value>Export to {0}?</value></data>
+  <data name="Dialog.OverwriteFile" xml:space="preserve"><value>The file exists and differs. Hangar replaces it and keeps the old one next to it as a .bak file. [settings] and [[dsc]] are carried over. Comments, override_args and other details that an export does not contain survive only in the .bak file.</value></data>
+  <data name="Dialog.OverwriteEditor" xml:space="preserve"><value>The editor holds text that is not saved in this file. The export replaces it.</value></data>
+  <data name="Dialog.OverwritePrimary" xml:space="preserve"><value>Replace</value></data>
+  <data name="Rehydration.StatusExportCancelled" xml:space="preserve"><value>Export cancelled. Nothing was changed.</value></data>
+  <data name="Rehydration.ManifestUnreadable" xml:space="preserve"><value>'{0}' is not a readable hangar.toml, so it was not overwritten: {1}</value></data>
+  <data name="Common.UpdateWaiting" xml:space="preserve"><value>{0}: the new version is unpacked, but the old one stays active because these programs use it: {1}. Close them, then choose Finish update in Installed or run the upgrade again.</value></data>
+  <data name="Common.AppInUse" xml:space="preserve"><value>{0} was not changed because these programs use its files: {1}. Close them and try again.</value></data>
+  <data name="Updates.UpgradeFailed" xml:space="preserve"><value>The upgrade failed without a reason.</value></data>
+  <data name="Updates.StatusBatchDone" xml:space="preserve"><value>Finished: {0} upgraded, {1} waiting for a running app, {2} failed.</value></data>
+  <data name="Updates.RetryInteractively" xml:space="preserve"><value>Retry failed WinGet upgrades interactively</value></data>
+  <data name="Installed.UpdateWaiting" xml:space="preserve"><value>Update waiting</value></data>
+  <data name="Installed.FinishUpdate" xml:space="preserve"><value>Finish update</value></data>
+  <data name="Installed.ActiveVersion" xml:space="preserve"><value>Active</value></data>
+  <data name="Settings.GitLabHostHeader" xml:space="preserve"><value>GitLab server (blank for gitlab.com). A token goes only to the server it is stored for.</value></data>
+  <data name="Settings.GitLabHostInvalid" xml:space="preserve"><value>Enter the host name of a GitLab server, for example gitlab.example.com. Hangar sends tokens only over https.</value></data>
+  <data name="Settings.ProxyInvalid" xml:space="preserve"><value>The proxy must be a full address that starts with http, https, socks4, socks4a or socks5, for example http://127.0.0.1:7890. Nothing was saved.</value></data>
+  <data name="Settings.MirrorInvalid" xml:space="preserve"><value>The mirror prefix must be a full address that starts with http or https. Nothing was saved.</value></data>
+  <data name="Settings.ProxyIgnored" xml:space="preserve"><value>The saved proxy address is not usable, so Hangar runs without it. Correct it and save.</value></data>
+  <data name="Settings.MirrorIgnored" xml:space="preserve"><value>The saved mirror prefix is not usable, so Hangar runs without it. Correct it and save.</value></data>
 </root>
