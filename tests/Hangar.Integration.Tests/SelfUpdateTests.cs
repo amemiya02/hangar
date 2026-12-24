@@ -102,7 +102,7 @@ public sealed class SelfUpdateTests : IDisposable
         Assert.False(Directory.Exists(stagingDir));
     }
 
-    private sealed class FakePortableReleaseProvider(ReleaseDescriptor release) : IPortableReleaseProvider
+    internal sealed class FakePortableReleaseProvider(ReleaseDescriptor release) : IPortableReleaseProvider
     {
         public PackageProviderKind Kind => PackageProviderKind.Portable;
         public string Name => "Fake";
