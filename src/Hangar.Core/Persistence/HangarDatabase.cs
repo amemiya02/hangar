@@ -29,7 +29,6 @@ public sealed class HangarDatabase : IAsyncDisposable, IDisposable
         {
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
             ForeignKeys = true,
             DefaultTimeout = 30
         };
@@ -56,9 +55,8 @@ public sealed class HangarDatabase : IAsyncDisposable, IDisposable
 
             await using var conn = await OpenConfiguredConnectionAsync(cancellationToken);
 
-            // Configure persistent WAL mode and optimal durability pragmas.
+            // WAL mode is stored in the database file; the other pragmas are per connection.
             await ExecuteNonQueryAsync(conn, null, "PRAGMA journal_mode = WAL;", cancellationToken);
-            await ExecuteNonQueryAsync(conn, null, "PRAGMA synchronous = NORMAL;", cancellationToken);
             await ExecuteNonQueryAsync(conn, null, "PRAGMA foreign_keys = ON;", cancellationToken);
             await ExecuteNonQueryAsync(conn, null, "PRAGMA busy_timeout = 15000;", cancellationToken);
 
@@ -74,7 +72,7 @@ public sealed class HangarDatabase : IAsyncDisposable, IDisposable
                 """,
                 cancellationToken);
 
-            var applied = await GetAppliedVersionsAsync(conn, cancellationToken);
+            var applied = await GetAppliedVersionsAsync(conn, null, cancellationToken);
             var migrations = LoadEmbeddedMigrations();
 
             foreach (var (version, name, sql) in migrations)
@@ -87,6 +85,13 @@ public sealed class HangarDatabase : IAsyncDisposable, IDisposable
                 await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(cancellationToken);
                 try
                 {
+                    // Another process may have applied it between the check above and this immediate transaction.
+                    if ((await GetAppliedVersionsAsync(conn, tx, cancellationToken)).Contains(version))
+                    {
+                        await tx.RollbackAsync(cancellationToken);
+                        continue;
+                    }
+
                     await ExecuteNonQueryAsync(conn, tx, sql, cancellationToken);
 
                     await using var insertCmd = conn.CreateCommand();
@@ -131,7 +136,7 @@ public sealed class HangarDatabase : IAsyncDisposable, IDisposable
         await connection.OpenAsync(cancellationToken);
 
         await using var pragmaCmd = connection.CreateCommand();
-        pragmaCmd.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 15000;";
+        pragmaCmd.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 15000; PRAGMA synchronous = NORMAL;";
         await pragmaCmd.ExecuteNonQueryAsync(cancellationToken);
 
         return connection;
@@ -139,10 +144,12 @@ public sealed class HangarDatabase : IAsyncDisposable, IDisposable
 
     private static async Task<HashSet<int>> GetAppliedVersionsAsync(
         SqliteConnection conn,
+        SqliteTransaction? tx,
         CancellationToken cancellationToken)
     {
         var set = new HashSet<int>();
         await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = "SELECT version FROM schema_migrations;";
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
