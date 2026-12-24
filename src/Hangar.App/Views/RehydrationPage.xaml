@@ -40,7 +40,8 @@
 
         <StackPanel Grid.Row="2" Spacing="6">
             <ProgressBar Value="{x:Bind ViewModel.ProgressPercent, Mode=OneWay}" Maximum="100" />
-            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+            <InfoBar IsOpen="True" IsClosable="False" Severity="Warning" Message="{x:Bind ViewModel.WarningText, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasWarning, Mode=OneWay}" />
         </StackPanel>
 
         <Grid Grid.Row="3" ColumnSpacing="16">

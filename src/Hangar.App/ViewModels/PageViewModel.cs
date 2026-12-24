@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Hangar.Core.Domain;
 using Hangar.Core.Localization;
+using Hangar.Core.Orchestration;
 using Hangar.Core.Persistence;
 
 namespace Hangar.App.ViewModels;
@@ -70,6 +71,12 @@ public abstract partial class PageViewModel(PackageOperations operations, AuditL
     protected string Describe(Exception exception)
     {
         auditLogger.Logger.Error("Hangar app error {Error}", UserInfo().Replace(exception.ToString(), string.Empty));
+        if (exception.InnerException is IncompleteInventoryException incomplete)
+        {
+            // The message itself recommends a command-line option.
+            return HangarLocalizer.Format("Common.InventoryIncomplete", Describe(incomplete.Failures));
+        }
+
         return UserInfo().Replace(exception.Message, string.Empty);
     }
 

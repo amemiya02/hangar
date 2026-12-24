@@ -173,7 +173,6 @@ Would you like to retry with the installer's interactive UI?</value></data>
   <data name="Rehydration.StatusDiffChanges" xml:space="preserve"><value>Diff computed: {0} action(s) planned, {1} unchanged.</value></data>
   <data name="Rehydration.StatusDiffConverged" xml:space="preserve"><value>Machine state is fully converged ({0} unchanged).</value></data>
   <data name="Rehydration.StatusDiffFailed" xml:space="preserve"><value>TOML parse/diff failed: {0}</value></data>
-  <data name="Rehydration.ConfirmTarget" xml:space="preserve"><value>hangar.toml Rehydration</value></data>
   <data name="Rehydration.StatusComplete" xml:space="preserve"><value>Rehydration complete in {0:F1}s: {1} succeeded, {2} failed.</value></data>
   <data name="Rehydration.StatusError" xml:space="preserve"><value>Rehydration error: {0}</value></data>
 
@@ -365,4 +364,15 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Dialog.UninstallScoop" xml:space="preserve"><value>Hangar removes a Scoop app only if Hangar installed it; its saved data is kept. An app that Scoop installed stays. Remove that one with `scoop uninstall {0}`.</value></data>
   <data name="Dialog.UninstallPortable" xml:space="preserve"><value>All {0} kept version(s) are deleted, so you cannot go back to an older one. Saved data (persist) is kept.</value></data>
   <data name="Dialog.UninstallAdopted" xml:space="preserve"><value>The folder {0} stays as it is. Hangar stops tracking it and removes the shims and shortcuts that it created.</value></data>
+  <data name="Common.InventoryIncomplete" xml:space="preserve"><value>The installed packages could not be read completely, so nothing was changed. {0}</value></data>
+  <data name="Dialog.ApplyTitle" xml:space="preserve"><value>Apply these changes to this computer?</value></data>
+  <data name="Dialog.ApplyInstall" xml:space="preserve"><value>Install: {0}</value></data>
+  <data name="Dialog.ApplyChangeVersion" xml:space="preserve"><value>Change the version: {0}</value></data>
+  <data name="Dialog.ApplySync" xml:space="preserve"><value>Update shims, shortcuts and match rules: {0}</value></data>
+  <data name="Dialog.ApplyDsc" xml:space="preserve"><value>Run winget configure: {0}</value></data>
+  <data name="Dialog.ApplyRemove" xml:space="preserve"><value>Uninstall, because hangar.toml does not list them: {0}</value></data>
+  <data name="Dialog.ApplyVerification" xml:space="preserve"><value>Hangar verifies downloads before it unpacks them. The Mark of the Web is removed only after that.</value></data>
+  <data name="Dialog.ApplyPrimary" xml:space="preserve"><value>Apply</value></data>
+  <data name="Dialog.ApplyPrimaryRemove" xml:space="preserve"><value>Remove {0} and apply</value></data>
+  <data name="Rehydration.StatusCompleteWithWarning" xml:space="preserve"><value>Rehydration finished in {0:F1}s: {1} succeeded, {2} failed. Part of hangar.toml was not applied; see the warning.</value></data>
 </root>

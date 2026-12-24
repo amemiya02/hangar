@@ -16,6 +16,8 @@ public interface IDialogService
 
     Task<bool> ConfirmUninstallAsync(string packageName, string consequence);
 
+    Task<bool> ConfirmApplyPlanAsync(string changes, int removalCount);
+
     Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount);
 
     Task<bool> ConfirmInteractiveWinGetRetryAsync(string packageName, string errorDetails);

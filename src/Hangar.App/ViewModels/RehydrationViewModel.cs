@@ -58,68 +58,120 @@ public sealed partial class RehydrationViewModel : PageViewModel
     [RelayCommand]
     private Task ComputeDiffAsync() => RunAsync("Rehydration.StatusDiffFailed", async () =>
     {
+        if (await ReadManifestAsync() is { } manifest)
+        {
+            await PlanAsync(manifest);
+        }
+    });
+
+    [RelayCommand]
+    private Task ApplyManifestAsync() => RunOperationAsync("Rehydration.StatusError", async () =>
+    {
+        if (await ReadManifestAsync() is not { } manifest)
+        {
+            return;
+        }
+
+        var plan = await PlanAsync(manifest);
+        if (!plan.HasChanges ||
+            !await _dialogService.ConfirmApplyPlanAsync(DescribeChanges(plan), plan.Actions.Count(a => a.Kind == RehydrationActionKind.Remove)))
+        {
+            return;
+        }
+
+        ProgressPercent = 0;
+        ExecutionLog.Clear();
+        var progress = new Progress<RehydrationProgress>(p =>
+        {
+            ProgressPercent = p.TotalCount > 0 ? (double)p.CompletedCount / p.TotalCount * 100.0 : 100.0;
+            StatusText = $"[{p.CompletedCount}/{p.TotalCount}] {p.CurrentItem}";
+            ExecutionLog.Add($"[{p.CompletedCount}/{p.TotalCount}] {p.CurrentItem}: {p.StatusMessage}");
+        });
+
+        var summary = await Task.Run(() => _rehydrationEngine.ApplyPlanAsync(
+            manifest,
+            plan,
+            confirmedMotwRemoval: true,
+            progress: progress));
+
+        ProgressPercent = 100;
+        StatusText = HangarLocalizer.Format(
+            HasWarning ? "Rehydration.StatusCompleteWithWarning" : "Rehydration.StatusComplete",
+            summary.TotalDuration.TotalSeconds,
+            summary.SucceededCount,
+            summary.FailedCount);
+    });
+
+    /// <summary>The manifest in the editor, or in the file when the editor is empty; null when there is neither.</summary>
+    private async Task<HangarManifest?> ReadManifestAsync()
+    {
+        WarningText = string.Empty;
         if (string.IsNullOrWhiteSpace(ManifestToml))
         {
             if (!File.Exists(ManifestPath))
             {
                 StatusText = HangarLocalizer.Get("Rehydration.StatusEmptyEditor");
-                return;
+                return null;
             }
 
             ManifestToml = await File.ReadAllTextAsync(ManifestPath);
         }
 
-        var manifest = HangarTomlSerializer.Parse(ManifestToml);
-        var plan = await Task.Run(() => _rehydrationEngine.PlanAsync(manifest, includeLiveExternalProviders: true));
+        return HangarTomlSerializer.Parse(ManifestToml) with
+        {
+            BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(ManifestPath))
+        };
+    }
 
+    private async Task<RehydrationPlan> PlanAsync(HangarManifest manifest)
+    {
         PlannedActions.Clear();
+        var plan = await Task.Run(() => _rehydrationEngine.PlanAsync(manifest, includeLiveExternalProviders: true));
         foreach (var action in plan.Actions)
         {
             PlannedActions.Add(action);
         }
 
+        IEnumerable<string> warnings = plan.Warnings;
+        if (manifest.UnknownKeys.Count > 0)
+        {
+            warnings = warnings.Prepend(HangarLocalizer.Format("Cli.ManifestUnknownKeys", string.Join(", ", manifest.UnknownKeys)));
+        }
+
+        WarningText = string.Join(Environment.NewLine, warnings);
         StatusText = plan.HasChanges
             ? HangarLocalizer.Format("Rehydration.StatusDiffChanges", plan.Actions.Count, plan.UnchangedPackageKeys.Count)
             : HangarLocalizer.Format("Rehydration.StatusDiffConverged", plan.UnchangedPackageKeys.Count);
-    });
+        return plan;
+    }
 
-    [RelayCommand]
-    private async Task ApplyManifestAsync()
+    private static string DescribeChanges(RehydrationPlan plan)
     {
-        if (string.IsNullOrWhiteSpace(ManifestToml))
+        var lines = new List<string>();
+        AddCount(RehydrationActionKind.Install, "Dialog.ApplyInstall");
+        AddCount(RehydrationActionKind.ChangeVersion, "Dialog.ApplyChangeVersion");
+        AddCount(RehydrationActionKind.SyncPortableMetadata, "Dialog.ApplySync");
+        AddCount(RehydrationActionKind.ApplyDsc, "Dialog.ApplyDsc");
+        AddCount(RehydrationActionKind.Remove, "Dialog.ApplyRemove");
+        lines.AddRange(plan.Actions
+            .Where(a => a.Kind == RehydrationActionKind.Remove)
+            .Select(a => $"• {a.PackageId} ({a.Provider})"));
+
+        if (plan.Actions.Any(a => a.Kind is RehydrationActionKind.Install or RehydrationActionKind.ChangeVersion))
         {
-            return;
+            lines.Add(string.Empty);
+            lines.Add(HangarLocalizer.Get("Dialog.ApplyVerification"));
         }
 
-        await RunOperationAsync("Rehydration.StatusError", async () =>
+        return string.Join(Environment.NewLine, lines);
+
+        void AddCount(RehydrationActionKind kind, string key)
         {
-            if (!await _dialogService.ConfirmMotwRemovalAsync(HangarLocalizer.Get("Rehydration.ConfirmTarget"), ManifestPath))
+            int count = plan.Actions.Count(a => a.Kind == kind);
+            if (count > 0)
             {
-                return;
+                lines.Add(HangarLocalizer.Format(key, count));
             }
-
-            ProgressPercent = 0;
-            ExecutionLog.Clear();
-            var manifest = HangarTomlSerializer.Parse(ManifestToml);
-            var progress = new Progress<RehydrationProgress>(p =>
-            {
-                ProgressPercent = p.TotalCount > 0 ? (double)p.CompletedCount / p.TotalCount * 100.0 : 100.0;
-                StatusText = $"[{p.CompletedCount}/{p.TotalCount}] {p.CurrentItem}";
-                ExecutionLog.Add($"[{p.CompletedCount}/{p.TotalCount}] {p.CurrentItem}: {p.StatusMessage}");
-            });
-
-            var summary = await Task.Run(() => _rehydrationEngine.ApplyAsync(
-                manifest,
-                confirmedMotwRemoval: true,
-                includeLiveExternalProviders: true,
-                progress: progress));
-
-            ProgressPercent = 100;
-            StatusText = HangarLocalizer.Format(
-                "Rehydration.StatusComplete",
-                summary.TotalDuration.TotalSeconds,
-                summary.SucceededCount,
-                summary.FailedCount);
-        });
+        }
     }
 }

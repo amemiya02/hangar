@@ -121,6 +121,7 @@ public sealed class FakeDialogs : IDialogService
 {
     public bool Answer { get; set; }
     public BatchElevationChoice ElevationChoice { get; set; } = BatchElevationChoice.ContinueStandard;
+    public Action? OnAsked { get; set; }
     public List<string> Asked { get; } = [];
     public string LastDetails { get; private set; } = string.Empty;
 
@@ -136,6 +137,12 @@ public sealed class FakeDialogs : IDialogService
         return Ask("uninstall", packageName);
     }
 
+    public Task<bool> ConfirmApplyPlanAsync(string changes, int removalCount)
+    {
+        LastDetails = changes;
+        return Ask("apply", removalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     public Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount)
     {
         Asked.Add($"elevate:{winGetUpdateCount}");
@@ -145,6 +152,7 @@ public sealed class FakeDialogs : IDialogService
     private Task<bool> Ask(string question, string subject)
     {
         Asked.Add($"{question}:{subject}");
+        OnAsked?.Invoke();
         return Task.FromResult(Answer);
     }
 }

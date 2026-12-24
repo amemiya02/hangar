@@ -91,6 +91,28 @@ public sealed class DialogService : IDialogService, IDisposable
         return await ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
+    public async Task<bool> ConfirmApplyPlanAsync(string changes, int removalCount)
+    {
+        if (XamlRoot is null)
+        {
+            return false;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = HangarLocalizer.Get("Dialog.ApplyTitle"),
+            Content = changes,
+            PrimaryButtonText = removalCount > 0
+                ? HangarLocalizer.Format("Dialog.ApplyPrimaryRemove", removalCount)
+                : HangarLocalizer.Get("Dialog.ApplyPrimary"),
+            CloseButtonText = HangarLocalizer.Get("Dialog.Cancel"),
+            DefaultButton = removalCount > 0 ? ContentDialogButton.Close : ContentDialogButton.Primary
+        };
+
+        return await ShowAsync(dialog) == ContentDialogResult.Primary;
+    }
+
     public async Task<BatchElevationChoice> ConfirmElevateForWinGetUpdatesAsync(int winGetUpdateCount)
     {
         if (XamlRoot is null)

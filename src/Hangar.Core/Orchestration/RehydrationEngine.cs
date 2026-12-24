@@ -73,9 +73,22 @@ public sealed class RehydrationEngine(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(desired);
-        var totalSw = Stopwatch.StartNew();
-
         var plan = await PlanAsync(desired, includeLiveExternalProviders, cancellationToken);
+        return await ApplyPlanAsync(desired, plan, confirmedMotwRemoval, maxRetries, progress, cancellationToken);
+    }
+
+    /// <summary>Carries out exactly the actions of <paramref name="plan"/>, which the user has seen and confirmed.</summary>
+    public async Task<RehydrationSummary> ApplyPlanAsync(
+        HangarManifest desired,
+        RehydrationPlan plan,
+        bool confirmedMotwRemoval = false,
+        int maxRetries = 2,
+        IProgress<RehydrationProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+        ArgumentNullException.ThrowIfNull(plan);
+        var totalSw = Stopwatch.StartNew();
         if (desired.UnknownKeys.Count > 0)
         {
             progress?.Report(new RehydrationProgress(
