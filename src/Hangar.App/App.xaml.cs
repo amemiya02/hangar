@@ -19,17 +19,13 @@ public partial class App : Application
     public static ServiceProvider Services { get; private set; } = null!;
     public static MainWindow? MainWindowInstance { get; private set; }
 
-    private static SingleInstance? _singleInstance;
-
     private static string _rootDirectory = string.Empty;
+    private static SingleInstance? _singleInstance;
 
     public App()
     {
         try
         {
-            InitializeComponent();
-            UnhandledException += (_, e) => ErrorLog.Write(_rootDirectory, $"{e.Message}\n{e.Exception}");
-
             string[] args = Environment.GetCommandLineArgs();
             HangarLocalizer.InitializeFromEnvironmentAndSetting(PrivilegeService.ParseCommandLineOption(args, PrivilegeService.LangArgName));
             string? requestedRoot = PrivilegeService.ParseCommandLineOption(args, PrivilegeService.RootArgName)
@@ -37,7 +33,9 @@ public partial class App : Application
             _rootDirectory = requestedRoot ?? string.Empty;
             var paths = new HangarPaths(requestedRoot);
             _rootDirectory = paths.RootDirectory;
+            UnhandledException += (_, e) => ErrorLog.Write(_rootDirectory, $"{e.Message}\n{e.Exception}");
             ExitUnlessFirstInstance(args, paths);
+            InitializeComponent();
             Services = AppHost.BuildServices(paths);
         }
         catch (Exception ex)
