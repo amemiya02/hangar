@@ -2,7 +2,8 @@
 
 Code that can look redundant but prevents a known failure or keeps a documented promise.
 Read this before deleting or simplifying anything listed here; strengthening is welcome, weakening needs an owner decision.
-Line numbers refer to v0.1.2 (`f1de251`).
+Line numbers in the first list refer to v0.1.2 (`f1de251`); entries that the overhaul changed say so.
+What the overhaul added is in its own list below.
 
 ## Do not remove
 
@@ -78,9 +79,9 @@ Line numbers refer to v0.1.2 (`f1de251`).
 - **Native 7z.dll attempt with SharpCompress fallback, COM object release and per-file failure capture**
   - Where: src/Hangar.Core/Runtime/ArchiveExtractor.cs:245-350; src/Hangar.Core/Runtime/SevenZipNativeBindings.cs (introduced in dcdd7ce)
   - Why: 7z.dll is not guaranteed on the machine; documented as native with automatic fallback, and `doctor` reports it.
-- **Restart Manager: batches of 64, ERROR_MORE_DATA two-call with +4 headroom, own PID excluded, reparse points skipped, 256-candidate cap**
+- **Restart Manager: batches of 64, ERROR_MORE_DATA two-call with +4 headroom, own PID excluded, reparse points skipped**
   - Where: src/Hangar.Core/Runtime/RestartManagerService.cs:23-195 (introduced in dcdd7ce)
-  - Why: The process list can grow between calls; reporting Hangar itself would make it close itself; following persist junctions would scan user data. The cap is a deliberate speed trade-off.
+  - Why: The process list can grow between calls; reporting Hangar itself would make it close itself; following persist junctions would scan user data. The former cap of 256 files was removed on purpose: it missed locks deep in large trees. The price is a slower check for trees with thousands of DLLs.
 - **Checksum rules: constant-time compare, ordered asset candidates, bare hash accepted only for the exact sidecar, mismatch distinct from not found**
   - Where: src/Hangar.Core/Security/ChecksumVerifier.cs:45-200 (introduced in dcdd7ce)
   - Why: Invariant 2. Accepting a bare hash from any file could verify the wrong asset. Merging mismatch and not-found would either block unsigned releases or let tampering through.
@@ -99,9 +100,9 @@ Line numbers refer to v0.1.2 (`f1de251`).
 - **Resumable download: .part + .part.meta ETag, If-Range, 416 restart, 200-vs-206 handling, hash over the whole file, final Move**
   - Where: src/Hangar.Core/Networking/ResumableDownloader.cs:38-200 (introduced in dcdd7ce)
   - Why: Without If-Range and the 200 check, a changed remote file would be stitched onto old bytes. The hash must include resumed bytes.
-- **ApplyMirror skips loopback, non-HTTP and already-mirrored URLs**
+- **ApplyMirror touches only github.com, githubusercontent.com and gitlab.com, and skips loopback, non-HTTP and already-mirrored URLs**
   - Where: src/Hangar.Core/Networking/NetworkOptions.cs:29-57 (introduced in dcdd7ce)
-  - Why: Prevents double prefixing and broken local tests. Covered by NetworkOptionsAppliesMirrorOnlyToRemoteUrls.
+  - Why: Prevents double prefixing and broken local tests; other hosts are not served by such mirrors. Checksum files never go through the mirror, because a mirror must not be able to vouch for its own download. Covered by NetworkOptionsAppliesMirrorOnlyToRemoteUrls and AlreadyMirroredUrlsAreNotMirroredAgain.
 - **ETag cache in SQLite with 304 replay**
   - Where: src/Hangar.Providers/Portable/GitHubReleaseClient.cs; src/Hangar.Providers/Portable/GitLabReleaseClient.cs (introduced in dcdd7ce)
   - Why: Invariant 4: unchanged checks should cost no API quota. Tests assert it for both clients.
@@ -135,7 +136,7 @@ Line numbers refer to v0.1.2 (`f1de251`).
 - **ShellLinkService tolerates RPC_E_CHANGED_MODE and uninitialises COM only if its own init succeeded**
   - Where: src/Hangar.Core/Runtime/ShellLinkService.cs:40-95, 104-155 (introduced in dcdd7ce)
   - Why: Called from both STA (UI) and MTA (thread pool, CLI) threads. An unbalanced CoUninitialize would tear down COM for the host.
-- **Localizer: InstalledUICulture captured at start, priority explicit > HANGAR_LANG > DB > system; CLI pre-parses --lang before building commands**
+- **Localizer: CurrentUICulture (the user's display language) captured at start, priority explicit > HANGAR_LANG > DB > system; CLI pre-parses --lang before building commands**
   - Where: src/Hangar.Core/Localization/HangarLocalizer.cs:24, 113-130; src/Hangar.Cli/Program.cs (start) (introduced in 23708b4)
   - Why: SetLanguage changes the process culture, so 'auto' could not find the original later. Command descriptions are evaluated while commands are built, before normal parsing.
 - **_suppressLanguageChange flag, and rebuilding option lists while keeping the selected Value**
@@ -172,19 +173,63 @@ Line numbers refer to v0.1.2 (`f1de251`).
   - Where: .github/workflows/ci.yml (introduced in dcdd7ce)
   - Why: That test needs a live WinGet COM server with at least one installed package. Keep the filter; it is not a disabled broken test.
 
+## Added by the overhaul (December 2026)
+
+- **Rename-aside suffixes `.replaced` and `.removing`, and `<folder>.__hangar_kept-<timestamp>` for adopted folders**
+  - Where: PortableRuntimeService
+  - Why: The live version is renamed, never deleted, before the new one is in place, so a locked file or a crash leaves something to restore. Kept folders are never deleted automatically: the older copy can be the only one with the user's edited files.
+- **"Adopted" is decided by the recorded InstallPath, not by the folder's shape**
+  - Where: PortableRuntimeService
+  - Why: An adopted folder can contain its own `current` subfolder. Guessing from the shape made uninstall delete user folders.
+- **Restart Manager errors count as "locked", shell and service processes are never closed, only the locking process itself is ended**
+  - Where: RestartManagerService
+  - Why: An unknown state must not lead to a swap, and force-close must not take down Explorer or a service.
+- **Self-update fails closed without a verified hash, swaps all files or none through `.__hangar_prev`, stops when the old process is still alive after 30 s, passes --root and --lang on**
+  - Where: SelfUpdateService
+  - Why: Running an unverified archive or leaving a mix of two versions is worse than no update.
+- **Download resume: `.part.meta` stores URL, size, ETag and Last-Modified; If-Range uses a strong ETag, then Last-Modified, then a weak ETag; the ETag of a 206 reply is compared**
+  - Where: ResumableDownloader
+  - Why: Without a validator, two different files of the same size can be joined.
+- **Search order: direct archive, GitLab, GitHub; the stored source decides for installed packages**
+  - Where: PortableReleaseProvider
+  - Why: Routing by the text "gitlab" in an address sent requests, and once the token, to the wrong service.
+- **Tokens go only over https to the host they are stored for**
+  - Where: GitLabReleaseClient
+- **A damaged .7z read by 7z.dll is an error; there is no fallback to SharpCompress then**
+  - Where: ArchiveExtractor
+  - Why: The fallback does not check checksums and installed the damaged files. The fallback stays for computers without 7-Zip.
+- **Export and prune ignore ARP\ and MSIX\ ids, Scoop companion entries and local-only apps; prune removes no WinGet package while such ids are declared**
+  - Where: MachineStateDiffEngine, PackageOrchestrator
+  - Why: They cannot be matched to a catalog id, so pruning them would uninstall unrelated programs.
+- **A provider failure is reported as a failure, never as an empty list; export, diff and apply stop when a needed provider cannot be read**
+  - Where: PackageOrchestrator, RehydrationEngine
+  - Why: An empty list used to be shown as "up to date", and export then wrote a manifest without those packages.
+- **One package operation at a time in the app; exit and elevation are refused while one runs**
+  - Where: PageViewModel, ExitCommands
+  - Why: Ending the process in the middle of a swap or an installer leaves half-installed software.
+- **One instance per root; `--replaces-pid` waits up to 30 s for the elevated relaunch; the claim is released in ExitApplication**
+  - Where: SingleInstance, App, MainWindow
+  - Why: Two instances used two tray icons and the same database, and a hidden window could not be reached.
+- **TaskbarCreated is handled, with ChangeWindowMessageFilterEx for an elevated window**
+  - Where: SystemTrayService
+  - Why: The tray icon is lost when Explorer restarts.
+- **The tray hands over its whole result and the badge follows the list**
+  - Where: PackageUpdateMonitor, UpdatesViewModel
+  - Why: Otherwise the badge shows updates that the page does not list.
+
 ## Feature map
 
 | Entry | Key path | Expected result |
 | --- | --- | --- |
-| GUI start (Hangar.App.exe [--root dir] [--page tag] [--lang x]) | App ctor -> AppHost.BuildServices -> OnLaunched: DB InitializeAsync, custom apps dir, language -> MainWindow -> NavigateToTag -> CheckForAppUpdateAsync | Window opens on the requested page (default catalog), tray icon added, self-update check runs silently; background package check first runs after 1 hour |
+| GUI start (Hangar.App.exe [--root dir] [--page tag] [--lang x]) | App ctor -> AppHost.BuildServices -> OnLaunched: DB InitializeAsync, custom apps dir, language -> MainWindow -> NavigateToTag -> CheckForAppUpdateAsync | Window opens on the requested page (default catalog), tray icon added, self-update check runs silently; background package check first runs after 1 hour. A second start for the same root shows the running window instead. A start-up failure shows a message with the reason and the log file, exit code 1 |
 | GUI Catalog: search box / Enter | CatalogViewModel.SearchAsync -> PackageOrchestrator.SearchAllAsync + GetAllInstalledAsync -> EnrichSearchResultsWithInstalledState | Merged results from WinGet, Scoop and GitHub/GitLab/direct URL with installed/update badges |
 | GUI Catalog: Install button | ConfirmMotwRemovalAsync -> PackageOrchestrator.InstallAsync -> provider | Declining does nothing; success flips the row badge to installed |
-| GUI Installed | RefreshAsync -> GetAllInstalledAsync; selection -> GetVersionHistoryAsync; Uninstall -> orchestrator (PurgePersistData=false); Activate -> PortableRuntimeService.RollbackAsync | All packages with filter; portable versions can be reactivated; uninstall keeps persist data. No confirmation dialog before uninstall today. RollbackVersionAsync has no catch, unlike the other commands |
+| GUI Installed | RefreshAsync -> GetAllInstalledAsync; selection -> GetVersionHistoryAsync; Uninstall -> orchestrator (PurgePersistData=false); Activate -> PortableRuntimeService.RollbackAsync | All packages with filter; portable versions can be reactivated; uninstall asks first and keeps persist data |
 | GUI Updates: Check / Upgrade / Upgrade all | CheckAllUpdatesAsync -> list + badge; UpgradeSingleAsync -> lock dialog -> WinGet interactive retry; UpgradeAllAsync -> elevation choice -> relaunch with auto-upgrade flag -> RunPostElevationUpgradeAllAsync | Pinned packages skipped in batch; one UAC prompt; the elevated instance checks again and upgrades all unpinned packages (not only WinGet) |
 | GUI Portable: Inspect / Test rule / Install | IPortableReleaseProvider.GetLatestReleaseAsync -> HeuristicAssetScorer.ScoreAssets; InstallPortableAsync -> PortableReleaseProvider.InstallAsync | Ranked assets with reasons; install with shims, persist, checksum and Defender options |
 | GUI Portable: Scan / Adopt | PortableAdoptionService.ScanDirectory -> AdoptExistingDirectoryAsync | Existing folder tracked in SQLite without moving files |
 | GUI Rehydration: Export / Diff / Apply | ExportManifestAsync -> HangarTomlSerializer; RehydrationEngine.PlanAsync; ApplyAsync after confirmation | TOML in editor and file, plan list, progress bar and execution log |
-| GUI Settings | SettingsViewModel: language, self-update, PATH, portable dir, tokens, network, audit log | Settings persisted in SQLite, tokens in Credential Manager. Proxy/mirror values are saved but have no effect (see stale_docs) |
+| GUI Settings | SettingsViewModel: language, self-update, PATH, portable dir, tokens, network, audit log | Settings persisted in SQLite, tokens in Credential Manager. Proxy and mirror values take effect after a restart; invalid ones are refused |
 | Tray menu | SystemTrayService: open, check packages, check app, restart as admin, exit; hourly PeriodicTimer | Balloon with up to 3 names and badge count; closing the window keeps the tray alive |
 | hangar search <query> [-p] | SearchAllAsync -> enrich with DB state only (no live query) | Table with STATE column |
 | hangar list / updates [-p] [--json] | GetAllInstalledAsync / CheckAllUpdatesAsync -> HangarJsonContext | Table or JSON array; `list --db-only` avoids live providers |
