@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Hangar.Core.Domain;
 using Hangar.Core.Localization;
 using Hangar.Core.Orchestration;
 using Hangar.Core.Runtime;
@@ -13,7 +14,7 @@ namespace Hangar.App.Services;
 /// Native Win32 system tray icon (Shell_NotifyIconW) and background periodic update monitor.
 /// Allows Hangar to monitor WinGet/Scoop/ETag-cached GitHub releases quietly in the background.
 /// </summary>
-public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDisposable
+public sealed class SystemTrayService : IDisposable
 {
     private const uint TrayCallbackMessage = PInvoke.WM_APP + 101;
     private const uint TrayIconId = 0x4847; // "HG"
@@ -25,7 +26,11 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
     private const uint CmdRestartAsAdmin = 1005;
     private const uint CmdExitHangar = 1003;
 
+    private readonly PackageUpdateMonitor _packageUpdates;
     private HWND _hwnd;
+    private uint _taskbarCreatedMessage;
+    private string? _balloonPage;
+    private HICON _trayIcon;
     private HICON _customIcon;
     private SUBCLASSPROC? _subclassProc;
     private bool _iconAdded;
@@ -36,11 +41,21 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
     public event Action? ExitRequested;
     public event Action? CheckAppUpdateRequested;
     public event Action? RestartAsAdminRequested;
-    public event Action<int>? UpdatesDiscovered;
+
+    /// <summary>Raised with the page that the notification was about, if any.</summary>
+    public event Action<string?>? BalloonClicked;
+
+    /// <summary>Raised on any thread after every check for package updates that the tray made.</summary>
+    public event Action<ProviderResults<PackageUpdateInfo>>? UpdatesDiscovered;
+
+    public SystemTrayService(PackageOrchestrator orchestrator)
+    {
+        _packageUpdates = new PackageUpdateMonitor(orchestrator, found => UpdatesDiscovered?.Invoke(found), (title, message) => ShowBalloonNotification(title, message, "updates"));
+    }
 
     public unsafe void Initialize(nint windowHandle)
     {
-        if (_iconAdded || windowHandle == nint.Zero)
+        if (!_hwnd.IsNull || windowHandle == nint.Zero)
         {
             return;
         }
@@ -49,7 +64,17 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
         _subclassProc = WindowSubclassCallback;
         PInvoke.SetWindowSubclass(_hwnd, _subclassProc, SubclassId, 0);
 
-        HICON trayIcon = LoadCustomTrayIcon();
+        // Explorer broadcasts this after it has started again; an elevated window has to let it in.
+        _taskbarCreatedMessage = PInvoke.RegisterWindowMessage("TaskbarCreated");
+        PInvoke.ChangeWindowMessageFilterEx(_hwnd, _taskbarCreatedMessage, WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
+
+        _trayIcon = LoadCustomTrayIcon();
+        AddIcon();
+        StartBackgroundUpdateMonitor(TimeSpan.FromHours(1));
+    }
+
+    private unsafe void AddIcon()
+    {
         var nid = new NOTIFYICONDATAW
         {
             cbSize = (uint)sizeof(NOTIFYICONDATAW),
@@ -57,16 +82,13 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
             uID = TrayIconId,
             uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
             uCallbackMessage = TrayCallbackMessage,
-            hIcon = trayIcon
+            hIcon = _trayIcon
         };
         CopyFixedString(HangarLocalizer.Get("Tray.Tooltip"), nid.szTip.AsSpan());
 
-        if (PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_ADD, in nid))
-        {
-            _iconAdded = true;
-        }
-
-        StartBackgroundUpdateMonitor(TimeSpan.FromHours(1));
+        // Adding fails while the icon is still there: the taskbar also announces itself after a change of scaling.
+        _iconAdded = PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_ADD, in nid)
+            || PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
     }
 
     public unsafe void RefreshLocalizedTooltip()
@@ -87,7 +109,8 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
         PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
     }
 
-    public unsafe void ShowBalloonNotification(string title, string message)
+    /// <param name="page">The page that a click on the notification opens.</param>
+    public unsafe void ShowBalloonNotification(string title, string message, string? page = null)
     {
         if (!_iconAdded)
         {
@@ -103,35 +126,10 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
             dwInfoFlags = NOTIFY_ICON_INFOTIP_FLAGS.NIIF_INFO
         };
 
+        _balloonPage = page;
         CopyFixedString(title, nid.szInfoTitle.AsSpan());
         CopyFixedString(message, nid.szInfo.AsSpan());
         PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY, in nid);
-    }
-
-    public async Task TriggerUpdateCheckNowAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var updates = await orchestrator.CheckAllUpdatesAsync(cancellationToken: cancellationToken);
-            UpdatesDiscovered?.Invoke(updates.Count);
-
-            if (updates.Count > 0)
-            {
-                string preview = string.Join(", ", updates.Take(3).Select(u => u.DisplayName));
-                if (updates.Count > 3)
-                {
-                    preview += HangarLocalizer.Format("Tray.MoreSuffix", updates.Count - 3);
-                }
-
-                ShowBalloonNotification(
-                    HangarLocalizer.Format("Tray.PkgUpdatesBalloonTitle", updates.Count),
-                    preview);
-            }
-        }
-        catch
-        {
-            // Keep background monitor resilient across transient offline states
-        }
     }
 
     private void StartBackgroundUpdateMonitor(TimeSpan interval)
@@ -148,7 +146,7 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
             {
                 while (await timer.WaitForNextTickAsync(ct))
                 {
-                    await TriggerUpdateCheckNowAsync(ct);
+                    await _packageUpdates.CheckAsync(userInitiated: false, ct);
                 }
             }
             catch (OperationCanceledException)
@@ -171,8 +169,17 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
             {
                 ShowContextMenu();
             }
+            else if (mouseMsg == PInvoke.NIN_BALLOONUSERCLICK)
+            {
+                BalloonClicked?.Invoke(_balloonPage);
+            }
 
             return new LRESULT(0);
+        }
+
+        if (uMsg == _taskbarCreatedMessage)
+        {
+            AddIcon();
         }
 
         if (uMsg == PInvoke.WM_COMMAND)
@@ -184,7 +191,7 @@ public sealed class SystemTrayService(PackageOrchestrator orchestrator) : IDispo
                     ShowWindowRequested?.Invoke();
                     return new LRESULT(0);
                 case CmdCheckUpdates:
-                    _ = TriggerUpdateCheckNowAsync();
+                    _ = _packageUpdates.CheckAsync(userInitiated: true);
                     return new LRESULT(0);
                 case CmdCheckAppUpdate:
                     CheckAppUpdateRequested?.Invoke();

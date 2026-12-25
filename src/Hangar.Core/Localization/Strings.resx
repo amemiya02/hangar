@@ -395,4 +395,21 @@ Restarting Hangar as Administrator prompts for UAC only once and automatically r
   <data name="Settings.MirrorInvalid" xml:space="preserve"><value>The mirror prefix must be a full address that starts with http or https. Nothing was saved.</value></data>
   <data name="Settings.ProxyIgnored" xml:space="preserve"><value>The saved proxy address is not usable, so Hangar runs without it. Correct it and save.</value></data>
   <data name="Settings.MirrorIgnored" xml:space="preserve"><value>The saved mirror prefix is not usable, so Hangar runs without it. Correct it and save.</value></data>
+
+  <!-- T9: app shell -->
+  <data name="Startup.RunningElsewhere" xml:space="preserve"><value>Hangar is already running, but Windows does not let this start open its window. This happens when it runs as administrator. Open it with its icon in the notification area.</value></data>
+  <data name="Startup.PreviousStillRunning" xml:space="preserve"><value>The previous Hangar window has not closed, so Hangar was not restarted. Exit it with its icon in the notification area, then start Hangar again.</value></data>
+  <data name="Tray.StillRunningTitle" xml:space="preserve"><value>Hangar keeps running</value></data>
+  <data name="Tray.StillRunningMessage" xml:space="preserve"><value>Hangar looks for updates in the background. To end it, right-click this icon and choose Exit Hangar.</value></data>
+  <data name="Startup.Failed" xml:space="preserve"><value>Hangar could not start.
+
+Data folder: {0}
+Reason: {1}
+
+Hangar did not delete or reset anything.</value></data>
+  <data name="Startup.FailedLog" xml:space="preserve"><value>Details: {0}</value></data>
+  <data name="Startup.OpenFolder" xml:space="preserve"><value>Open the data folder now?</value></data>
+  <data name="Startup.AppsDirectoryInvalid" xml:space="preserve"><value>The saved folder for portable apps is not a valid path, so Hangar uses the default folder: {0}
+
+You can set another folder in Settings.</value></data>
 </root>
