@@ -35,10 +35,14 @@ jobs:
           } else {
             "exists=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           }
+          # A release that does not exist yet makes gh return 1, which would fail this step.
+          exit 0
 
       - name: Checkout
         if: steps.check_release.outputs.exists != 'true'
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.check_release.outputs.tag }}
 
       - name: Check that the tag matches VersionPrefix
         if: steps.check_release.outputs.exists != 'true'
