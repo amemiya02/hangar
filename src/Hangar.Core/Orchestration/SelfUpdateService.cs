@@ -58,7 +58,7 @@ public sealed class SelfUpdateService(
         }
 
         var v = asm.GetName().Version;
-        return v is not null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "0.1.2";
+        return v is not null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "0.1.3";
     }
 
     public async Task<SelfUpdateCheckResult> CheckForUpdateAsync(
