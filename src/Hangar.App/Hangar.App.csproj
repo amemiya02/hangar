@@ -20,6 +20,7 @@
   <ItemGroup>
     <Content Include="Assets\Hangar.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Hangar.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\HangarSmall.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

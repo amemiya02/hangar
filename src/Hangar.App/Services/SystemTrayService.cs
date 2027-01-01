@@ -298,14 +298,17 @@ public sealed class SystemTrayService : IDisposable
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Hangar.ico");
         if (File.Exists(iconPath))
         {
+            // The notification area shows small icons; any other size would be scaled again and blur.
+            int width = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXSMICON);
+            int height = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYSMICON);
             fixed (char* pPath = iconPath)
             {
                 HANDLE raw = PInvoke.LoadImage(
                     HINSTANCE.Null,
                     new PCWSTR(pPath),
                     GDI_IMAGE_TYPE.IMAGE_ICON,
-                    32,
-                    32,
+                    width,
+                    height,
                     IMAGE_FLAGS.LR_LOADFROMFILE);
                 if (!raw.IsNull)
                 {

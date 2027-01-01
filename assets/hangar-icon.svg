@@ -1,9 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-  <title>Hangar — Swiss Portal H</title>
-  <rect x="2" y="2" width="60" height="60" rx="15" fill="#0F1117"/>
-  <rect x="2.5" y="2.5" width="59" height="59" rx="14.5" stroke="#FFFFFF" stroke-opacity=".12" stroke-width="1"/>
-  <path d="M17.5 14H24.5V50H17.5L14 46.5V17.5Z" fill="#FFFFFF"/>
-  <path d="M39.5 14H46.5L50 17.5V46.5L46.5 50H39.5Z" fill="#FFFFFF"/>
-  <path d="M24.5 29.5L32 24L39.5 29.5V35.5L32 30L24.5 35.5Z" fill="#FFFFFF"/>
-  <polygon points="32,37 37,42 32,47 27,42" fill="#3B82F6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <title>Hangar</title>
+  <defs>
+    <linearGradient id="bay1" gradientUnits="userSpaceOnUse" x1="30.23" y1="118.74" x2="161.77" y2="235.66"><stop offset="0" stop-color="#9CC8FF"/><stop offset="0.5" stop-color="#4C88F6"/><stop offset="1" stop-color="#2153D3"/></linearGradient>
+    <linearGradient id="bay2" gradientUnits="userSpaceOnUse" x1="51.56" y1="94.74" x2="183.11" y2="211.66"><stop offset="0" stop-color="#6AA3FF"/><stop offset="0.5" stop-color="#3069E6"/><stop offset="1" stop-color="#1741B0"/></linearGradient>
+    <linearGradient id="bay3" gradientUnits="userSpaceOnUse" x1="72.89" y1="70.74" x2="204.44" y2="187.66"><stop offset="0" stop-color="#3F79EF"/><stop offset="0.5" stop-color="#1F50C9"/><stop offset="1" stop-color="#0D2D86"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#A3C0FB"/></linearGradient>
+    <linearGradient id="back" gradientUnits="userSpaceOnUse" x1="0" y1="123" x2="0" y2="188"><stop offset="0" stop-color="#FFE6A6"/><stop offset="1" stop-color="#FFC65C"/></linearGradient>
+    <linearGradient id="floor" gradientUnits="userSpaceOnUse" x1="0" y1="188" x2="0" y2="224"><stop offset="0" stop-color="#FFB54A"/><stop offset="1" stop-color="#FF8A1F"/></linearGradient>
+    <linearGradient id="wall" gradientUnits="userSpaceOnUse" x1="0" y1="123" x2="0" y2="224"><stop offset="0" stop-color="#FFA23A"/><stop offset="1" stop-color="#EE6C0C"/></linearGradient>
+    <clipPath id="door"><path d="M24 159.77A22 22 0 0 1 34.04 141.31A114 114 0 0 1 157.96 141.31A22 22 0 0 1 168 159.77V224H24Z"/></clipPath>
+  </defs>
+  <!-- Three bays, the nearest brightest: the version in use in front of the retained ones -->
+  <path d="M58.75 84.32L80.08 60.32A32 32 0 0 1 85.71 55.32A130 130 0 0 1 234.29 55.32A32 32 0 0 1 248 81.58L248 143A9 9 0 0 1 245.73 148.98L224.39 172.98L138.67 167L138.67 121Z" fill="url(#bay3)"/>
+  <path d="M37.42 108.32L58.75 84.32A32 32 0 0 1 64.38 79.32A130 130 0 0 1 212.95 79.32A32 32 0 0 1 226.67 105.58L226.67 167A9 9 0 0 1 224.39 172.98L203.06 196.98L117.33 191L117.33 145Z" fill="url(#bay2)"/>
+  <path d="M16.08 132.32L37.42 108.32A32 32 0 0 1 43.05 103.32A130 130 0 0 1 191.62 103.32A32 32 0 0 1 205.33 129.58L205.33 191A9 9 0 0 1 203.06 196.98L181.73 220.98L96 215L96 169Z" fill="url(#bay1)"/>
+  <path d="M8 153.58A32 32 0 0 1 21.71 127.32A130 130 0 0 1 170.29 127.32A32 32 0 0 1 184 153.58V215A9 9 0 0 1 175 224H17A9 9 0 0 1 8 215Z" fill="url(#front)"/>
+  <!-- Lit interior -->
+  <g clip-path="url(#door)">
+    <path d="M54 123H168V188H54Z" fill="url(#back)"/>
+    <path d="M24 123H54V188L24 224Z" fill="url(#wall)"/>
+    <path d="M24 224L54 188H168V224Z" fill="url(#floor)"/>
+  </g>
+  <!-- Package -->
+  <path d="M68 169L82 153H138L124 169Z" fill="#86B6FF"/>
+  <path d="M124 169L138 153V199L124 215Z" fill="#12378F"/>
+  <path d="M68 169H124V215H68Z" fill="#2A60DE"/>
+  <path d="M89 169L103 153H117L103 169V188H89Z" fill="#FFF3D6"/>
 </svg>

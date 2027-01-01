@@ -13,6 +13,7 @@ SetForegroundWindow
 PostMessageW
 LoadIconW
 LoadImageW
+GetSystemMetrics
 DestroyIcon
 IDI_APPLICATION
 GDI_IMAGE_TYPE

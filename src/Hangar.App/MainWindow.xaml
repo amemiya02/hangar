@@ -25,7 +25,7 @@
 
             <Grid x:Name="AppTitleBar" Grid.Column="0" Padding="14,0" VerticalAlignment="Stretch">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Image Source="ms-appx:///Assets/Hangar.png" Width="20" Height="20" VerticalAlignment="Center" />
+                    <Image Source="ms-appx:///Assets/HangarSmall.png" Width="20" Height="20" VerticalAlignment="Center" />
                     <TextBlock Text="Hangar" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
                     <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
                         <TextBlock x:Name="VersionBadgeText" Text="v0.1.2" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />

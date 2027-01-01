@@ -1,7 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-  <title>Hangar — Swiss Portal H Mark</title>
-  <path d="M14 10H24V54H14L10 50V14Z" fill="#0F1117"/>
-  <path d="M40 10H50L54 14V50L50 54H40Z" fill="#0F1117"/>
-  <path d="M24 29L32 23L40 29V36L32 30L24 36Z" fill="#0F1117"/>
-  <polygon points="32,38 38,44 32,50 26,44" fill="#2563EB"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <title>Hangar mark</title>
+  <defs>
+    <mask id="bay1" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <path d="M0 0H256V256H0Z" fill="#FFF"/>
+      <path d="M20 141.56A30 30 0 0 1 32.77 117A124 124 0 0 1 175.23 117A30 30 0 0 1 188 141.56V201.5A9 9 0 0 1 179 210.5H29A9 9 0 0 1 20 201.5Z" fill="#000"/>
+    </mask>
+    <mask id="bay2" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <path d="M0 0H256V256H0Z" fill="#FFF"/>
+      <path d="M56 101.06A30 30 0 0 1 68.77 76.5A124 124 0 0 1 211.23 76.5A30 30 0 0 1 224 101.06V161A9 9 0 0 1 215 170H65A9 9 0 0 1 56 161Z" fill="#000"/>
+    </mask>
+  </defs>
+  <path mask="url(#bay2)" d="M63.58 81.13L87.58 54.13A30 30 0 0 1 92.77 49.5A124 124 0 0 1 235.23 49.5A30 30 0 0 1 248 74.06L248 134A9 9 0 0 1 245.73 139.98L221.73 166.98L140 161L140 116Z" fill="#1F50D0"/>
+  <path mask="url(#bay1)" d="M27.58 121.63L51.58 94.63A30 30 0 0 1 56.77 90A124 124 0 0 1 199.23 90A30 30 0 0 1 212 114.56L212 174.5A9 9 0 0 1 209.73 180.48L185.73 207.48L104 201.5L104 156.5Z" fill="#1F50D0"/>
+  <path fill-rule="evenodd" d="M8 155.06A30 30 0 0 1 20.77 130.5A124 124 0 0 1 163.23 130.5A30 30 0 0 1 176 155.06V215A9 9 0 0 1 167 224H17A9 9 0 0 1 8 215ZM30 163.19A18 18 0 0 1 38.1 148.15A98 98 0 0 1 145.9 148.15A18 18 0 0 1 154 163.19V224H30Z" fill="#1F50D0"/>
+  <path d="M66 172H118V224H66Z" fill="#1F50D0"/>
 </svg>
